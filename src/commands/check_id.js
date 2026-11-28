@@ -1,3 +1,5 @@
+const { fetchReactionUsers } = require("../core/reactionService");
+const { fetchMembers } = require("../core/memberService");
 const { brandedEmbed } = require("../core/primeTheme");
 // src/commands/check_id.js
 // /check_id — STAFF ONLY — NON EPHEMERE — Embed
@@ -70,12 +72,7 @@ async function safeFetchMessage(channel, messageId) {
 
 async function ensureFreshMessage(msg) {
   if (!msg) return null;
-  try {
-    const fresh = await msg.fetch().catch(() => null);
-    return fresh || msg;
-  } catch {
-    return msg;
-  }
+  return msg.fetch(true);
 }
 
 function findReactionInCache(message, emojiName) {
@@ -95,26 +92,7 @@ async function tryFetchReactions(message) {
 }
 
 async function fetchAllReactionUserIds(reaction) {
-  const out = new Set();
-  if (!reaction) return out;
-
-  // pagination safe
-  let after;
-  while (true) {
-    const users = await reaction.users.fetch({ limit: 100, after }).catch(() => null);
-    if (!users || users.size === 0) break;
-
-    for (const u of users.values()) {
-      if (!u?.id) continue;
-      if (u.bot) continue;
-      out.add(u.id);
-    }
-
-    after = users.last()?.id;
-    if (!after || users.size < 100) break;
-  }
-
-  return out;
+  return fetchReactionUsers(reaction);
 }
 
 async function collectReactionUserIdsStrong(message, emojiName) {
@@ -260,7 +238,7 @@ module.exports = {
       const filterRoleIds = [r1?.id, r2?.id, r3?.id].filter(Boolean);
 
       // fetch membres (pour construire la cible)
-      await interaction.guild.members.fetch().catch(() => null);
+      await fetchMembers(interaction.guild);
 
       // Construire la cible
       let targetMembers = interaction.guild.members.cache.filter((m) => m && !m.user.bot);
@@ -296,8 +274,7 @@ module.exports = {
       const noRes = await collectReactionUserIdsStrong(msg, "❌");
 
       if (
-        !okRes.ok && okRes.reason === "reactions_unavailable" &&
-        !noRes.ok && noRes.reason === "reactions_unavailable"
+        !okRes.ok || !noRes.ok
       ) {
         const embed = brandedEmbed()
           .setTitle("📊 Check ID")

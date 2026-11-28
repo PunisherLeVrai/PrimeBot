@@ -1,3 +1,5 @@
+const { fetchReactionUsers } = require("../core/reactionService");
+const { fetchMembers } = require("../core/memberService");
 const { brandedEmbed } = require("../core/primeTheme");
 // src/commands/check_dispo.js
 // /check_dispo — STAFF ONLY — NON EPHEMERE — Embed
@@ -59,12 +61,7 @@ async function safeFetchMessage(channel, messageId) {
 
 async function ensureFreshMessage(msg) {
   if (!msg) return null;
-  try {
-    const fresh = await msg.fetch().catch(() => null);
-    return fresh || msg;
-  } catch {
-    return msg;
-  }
+  return msg.fetch(true);
 }
 
 function findReactionInCache(message, emojiName) {
@@ -108,14 +105,7 @@ async function collectReactionUserIdsStrong(message, emojiName) {
   }
 
   try {
-    const users = await reaction.users.fetch().catch(() => null);
-    if (!users) return { ok: false, reason: "users_fetch_failed", users: out };
-
-    for (const u of users.values()) {
-      if (!u?.id) continue;
-      if (u.bot) continue;
-      out.add(u.id);
-    }
+    for (const id of await fetchReactionUsers(reaction)) out.add(id);
   } catch {
     return { ok: false, reason: "users_fetch_threw", users: out };
   }
@@ -244,7 +234,7 @@ module.exports = {
       }
 
       // ✅ fetch membres (nécessaire pour calculer "sans réaction" côté rôles joueurs)
-      await interaction.guild.members.fetch().catch(() => null);
+      await fetchMembers(interaction.guild);
 
       const playerRoleIds = Array.isArray(cfg?.playerRoleIds) ? cfg.playerRoleIds : [];
       if (!playerRoleIds.length) {
@@ -297,8 +287,7 @@ module.exports = {
       const noRes = await collectReactionUserIdsStrong(msg, "❌");
 
       if (
-        !okRes.ok && okRes.reason === "reactions_unavailable" &&
-        !noRes.ok && noRes.reason === "reactions_unavailable"
+        !okRes.ok || !noRes.ok
       ) {
         const embed = brandedEmbed()
           .setTitle(`📊 Check Dispo — ${dayLabel}`)

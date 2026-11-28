@@ -1,3 +1,5 @@
+const { fetchReactionUsers } = require("../core/reactionService");
+const { fetchMembers } = require("../core/memberService");
 const { brandedEmbed } = require("../core/primeTheme");
 // src/commands/rappel_dispo.js
 // /rappel_dispo — STAFF ONLY — rappel ceux qui n'ont pas répondu (✅/❌)
@@ -63,12 +65,7 @@ async function safeFetchMessage(channel, messageId) {
 
 async function ensureFreshMessage(msg) {
   if (!msg) return null;
-  try {
-    const fresh = await msg.fetch().catch(() => null);
-    return fresh || msg;
-  } catch {
-    return msg;
-  }
+  return msg.fetch(true);
 }
 
 function findReactionInCache(message, emojiName) {
@@ -89,26 +86,7 @@ async function tryFetchReactions(message) {
 }
 
 async function fetchAllReactionUserIds(reaction) {
-  const out = new Set();
-  if (!reaction) return out;
-
-  // pagination safe
-  let after;
-  while (true) {
-    const users = await reaction.users.fetch({ limit: 100, after }).catch(() => null);
-    if (!users || users.size === 0) break;
-
-    for (const u of users.values()) {
-      if (!u?.id) continue;
-      if (u.bot) continue;
-      out.add(u.id);
-    }
-
-    after = users.last()?.id;
-    if (!after || users.size < 100) break;
-  }
-
-  return out;
+  return fetchReactionUsers(reaction);
 }
 
 async function collectReactionUserIdsStrong(message, emojiName) {
@@ -319,7 +297,7 @@ module.exports = {
       }
 
       // fetch membres
-      await interaction.guild.members.fetch().catch(() => null);
+      await fetchMembers(interaction.guild);
 
       const playerRoleIds = Array.isArray(cfg?.playerRoleIds) ? cfg.playerRoleIds : [];
       if (!playerRoleIds.length) {
@@ -345,7 +323,7 @@ module.exports = {
       const noRes = await collectReactionUserIdsStrong(msg, "❌");
 
       // réactions indisponibles (permissions/intents/cache)
-      if (!okRes.ok && okRes.reason === "reactions_unavailable" && !noRes.ok && noRes.reason === "reactions_unavailable") {
+      if (!okRes.ok || !noRes.ok) {
         const embed = brandedEmbed()
           .setTitle(`📣 Rappel Dispo — ${dayLabel}`)
           .setColor(0x5865f2)

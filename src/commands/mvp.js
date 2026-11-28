@@ -1,3 +1,4 @@
+const { fetchMembers } = require("../core/memberService");
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const { authorized, reject } = require('../core/staffTools');
 const m = require('../core/mvp');
@@ -25,7 +26,7 @@ module.exports = { data: new SlashCommandBuilder().setName('mvp').setDescription
                 const role = i.options.getRole('role');
                 if (!role || role.id === i.guildId)
                     throw Error('Sélectionne un rôle joueur.');
-                await i.guild.members.fetch();
+                await fetchMembers(i.guild);
                 candidates = [...role.members.keys()];
             }
             if (source === 'message') {

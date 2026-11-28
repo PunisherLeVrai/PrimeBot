@@ -1,3 +1,4 @@
+const { fetchMembers } = require("../core/memberService");
 const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require("discord.js");
 const { authorized, reject, team, teams } = require("../core/staffTools");
 const { getGuildConfig } = require("../core/guildConfig");
@@ -7,7 +8,7 @@ module.exports = {
   async execute(interaction) {
     if (!authorized(interaction)) return reject(interaction);
     try {
-      await interaction.guild.members.fetch();
+      await fetchMembers(interaction.guild);
       const cfg=getGuildConfig(interaction.guildId);
       const ids=new Set(teams(interaction.guildId).flatMap(t=>t.playerRoleIds||[]));
       const {resolvePosts}=require("../core/memberDisplay");

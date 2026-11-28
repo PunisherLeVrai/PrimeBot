@@ -1,3 +1,4 @@
+const { fetchMembers } = require("../core/memberService");
 const { brandedEmbed } = require("../core/primeTheme");
 // src/commands/diagnostic.js
 // PRIME — Diagnostic complet du serveur
@@ -523,9 +524,7 @@ module.exports = {
           MessageFlags.Ephemeral,
       });
 
-      await guild.members
-        .fetch()
-        .catch(() => null);
+      await fetchMembers(guild);
 
       await guild.roles
         .fetch()
