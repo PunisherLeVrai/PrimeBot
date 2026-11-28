@@ -113,6 +113,12 @@ client.once(Events.ClientReady, () => {
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
     if (await require("./core/mvp").handle(interaction)) return;
+    if (interaction.isAutocomplete()) {
+      const command = client.commands.get(interaction.commandName);
+      if (typeof command?.autocomplete === "function") await command.autocomplete(interaction);
+      else await interaction.respond([]);
+      return;
+    }
     if (!interaction.isChatInputCommand()) return;
 
     const command = client.commands.get(interaction.commandName);
