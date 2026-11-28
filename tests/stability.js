@@ -1,0 +1,21 @@
+const assert = require('node:assert/strict');
+const { fetchMembers } = require('../src/core/memberService');
+const { fetchReactionUsers } = require('../src/core/reactionService');
+(async () => {
+  let calls = 0;
+  const cache = new Map([['1', {}]]);
+  const guild = { id: 'test', memberCount: 1, members: { cache, fetch: async () => { calls++; return cache; } } };
+  await Promise.all([fetchMembers(guild), fetchMembers(guild), fetchMembers(guild)]);
+  await fetchMembers(guild);
+  assert.equal(calls, 1);
+  guild.memberCount = 2;
+  await assert.rejects(fetchMembers(guild));
+  await assert.rejects(fetchMembers(guild));
+  assert.equal(calls, 2);
+  const page = new Map(Array.from({length:100}, (_,i) => [String(i+1), {id:String(i+1)}]));
+  const tail = new Map([['101', {id:'101'}]]);
+  assert.equal((await fetchReactionUsers({users:{fetch:async ({after})=>after?tail:page}})).size,101);
+  await assert.rejects(fetchReactionUsers({users:{fetch:async()=>page}}));
+  await assert.rejects(fetchReactionUsers({users:{fetch:async ({after})=>{if(after) throw Error('API'); return page;}}}));
+  console.log('6 contrôles de stabilité réussis');
+})().catch(e=>{console.error(e);process.exitCode=1;});
