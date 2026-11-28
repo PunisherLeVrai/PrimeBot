@@ -14,7 +14,32 @@ const formations = {
     '3421': 'GK DCG DC DCD MG MDCG MDCD MD MOG MOD BU',
     '4213': 'GK DG DCG DCD DD MDCG MDCD MOC AG BU AD',
     '433': 'GK DG DCG DCD DD MDC MCG MCD AG BU AD',
-    '4231': 'GK DG DCG DCD DD MDCG MDCD MOG MOC MOD BU'
+    '4231': 'GK DG DCG DCD DD MDCG MDCD MOG MOC MOD BU',
+    '343': 'GK DCG DC DCD MG MDCG MDCD MD AG BU AD',
+    '352': 'GK DCG DC DCD MG MDCG MDCD MD MOC BUG BUD',
+    '3142': 'GK DCG DC DCD MDC MG MCG MCD MD BUG BUD',
+    '343d': 'GK DCG DC DCD MDC MG MD MOC AG BU AD',
+    '41212': 'GK DG DCG DCD DD MDC MG MD MOC BUG BUD',
+    '41212n': 'GK DG DCG DCD DD MDC MCG MCD MOC BUG BUD',
+    '4141': 'GK DG DCG DCD DD MDC MG MCG MCD MD BU',
+    '4222': 'GK DG DCG DCD DD MDCG MDCD MOG MOD BUG BUD',
+    '4231w': 'GK DG DCG DCD DD MDCG MDCD MG MOC MD BU',
+    '424': 'GK DG DCG DCD DD MCG MCD AG BUG BUD AD',
+    '4312': 'GK DG DCG DCD DD MCG MC MCD MOC BUG BUD',
+    '4321': 'GK DG DCG DCD DD MCG MC MCD ATG ATD BU',
+    '433h': 'GK DG DCG DCD DD MCG MC MCD AG BU AD',
+    '433a': 'GK DG DCG DCD DD MCG MCD MOC AG BU AD',
+    '433d': 'GK DG DCG DCD DD MDCG MDCD MC AG BU AD',
+    '433f': 'GK DG DCG DCD DD MDC MCG MCD AG AT AD',
+    '4411': 'GK DG DCG DCD DD MG MCG MCD MD AT BU',
+    '442': 'GK DG DCG DCD DD MG MCG MCD MD BUG BUD',
+    '442h': 'GK DG DCG DCD DD MG MDCG MDCD MD BUG BUD',
+    '451': 'GK DG DCG DCD DD MG MC MD MOG MOD BU',
+    '451f': 'GK DG DCG DCD DD MG MCG MC MCD MD BU',
+    '5212': 'GK DLG DCG DC DCD DLD MCG MCD MOC BUG BUD',
+    '523': 'GK DLG DCG DC DCD DLD MCG MCD AG BU AD',
+    '532': 'GK DLG DCG DC DCD DLD MCG MC MCD BUG BUD',
+    '541': 'GK DLG DCG DC DCD DLD MG MCG MCD MD BU'
 };
 function teamId(guild, id) {
     const list = teams(guild);
@@ -39,16 +64,18 @@ async function members(guild, candidates) {
 }
 function card(p) {
     const r = store.results(p);
-    const description = p.closed ? (r.winners.length ? `**${r.winners.length > 1 ? 'Égalité' : 'MVP'} :** ${r.winners.map(id => `<@${id}>`).join(' · ')}` : 'Aucun vote enregistré.') : `Vote anonyme · Clôture <t:${Math.floor(p.ends / 1000)}:R>\n${p.candidates.length} candidats · ${Object.keys(p.votes).length} votes`;
+    const description = p.closed ? (r.winners.length ? `**${r.winners.length > 1 ? 'Égalité' : 'MVP'} :** ${r.winners.map(id => `<@${id}>`).join(' · ')}` : 'Aucun vote enregistré.') : `Vote anonyme et modifiable jusqu’à la clôture · Clôture <t:${Math.floor(p.ends / 1000)}:R>\n${p.candidates.length} candidats · ${Object.keys(p.votes).length} votes`;
     return embed(p.closed ? 'MVP • RÉSULTATS' : 'MVP • PLAYER OF THE NIGHT', description + '\n\n' + p.candidates.map(id => `<@${id}>${p.closed ? ` — ${r.counts[id]} vote(s)` : ''}`).join('\n'));
 }
 function controls(p, guild) {
     if (p.closed)
         return [];
-    return [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`mvp3:vote:${p.id}`).setPlaceholder('Choisir ton MVP').addOptions(p.candidates.map(id => ({ label: p.names[id].slice(0, 100), value: id })))), new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`mvp3:close:${p.id}`).setLabel('Clôturer (staff)').setStyle(ButtonStyle.Secondary))];
+    return [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`mvp3:vote:${p.id}`).setPlaceholder('Choisir ton MVP').addOptions(p.candidates.map(id => ({ label: p.names[id].slice(0, 100), value: id }))))];
 }
 async function launch(i, candidates, team, duration) {
     const cfg = store.get(i.guildId).config;
+    if (!Number.isInteger(duration) || duration < 1 || duration > 1440)
+        throw Error('Durée invalide (1 à 1440 minutes).');
     if (!authorized(i))
         throw Error('Accès réservé au staff.');
     if (cfg.enabled === false)
@@ -79,7 +106,7 @@ async function close(guild, id) {
     locks.add(key);
     try {
         const p = store.change(guild.id, g => { const p = g.polls[id]; if (!p)
-            throw Error('Scrutin inconnu.'); p.closed ||= Date.now(); return p; });
+            throw Error('Scrutin inconnu.'); if (!p.closed && Date.now() < p.ends) throw Error('Le scrutin doit rester ouvert jusqu’à son échéance.'); p.closed ||= p.ends; return p; });
         if (p.published)
             return;
         const channel = await guild.channels.fetch(p.channel);
@@ -186,6 +213,7 @@ async function handle(i) {
         if (action === 'close') {
             if (!authorized(i))
                 throw Error('Clôture réservée au staff.');
+            if (!p.closed && Date.now() < p.ends) throw Error('Le scrutin reste ouvert jusqu’à son échéance.');
             await i.deferReply({ flags: MessageFlags.Ephemeral });
             await close(i.guild, id);
             await i.editReply('Scrutin clôturé.');
@@ -193,8 +221,9 @@ async function handle(i) {
         else if (action === 'vote') {
             if (p.voterRole ? !i.member.roles.cache.has(p.voterRole) : !p.candidates.includes(i.user.id))
                 throw Error('Tu ne fais pas partie des votants autorisés.');
-            store.vote(i.guildId, id, i.user.id, i.values[0]);
-            await i.reply({ content: 'Vote enregistré anonymement.', flags: MessageFlags.Ephemeral });
+            const status = store.vote(i.guildId, id, i.user.id, i.values[0]);
+            const content = status === 'changed' ? 'Vote modifié anonymement.' : status === 'unchanged' ? 'Ton choix est inchangé.' : 'Vote enregistré anonymement.';
+            await i.reply({ content: `${content} Tu peux modifier ton choix jusqu’à <t:${Math.floor(p.ends / 1000)}:F>.`, flags: MessageFlags.Ephemeral });
         }
     }
     catch (e) {

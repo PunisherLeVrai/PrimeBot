@@ -28,9 +28,9 @@ function vote(guild, poll, voter, candidate, now = Date.now()) {
             throw Error('Vote terminé.');
         if (!p.candidates.includes(candidate) || voter === candidate)
             throw Error('Candidat non autorisé.');
-        if (p.votes[voter])
-            throw Error('Tu as déjà voté.');
+        const previous = p.votes[voter];
         p.votes[voter] = candidate;
+        return previous ? (previous === candidate ? 'unchanged' : 'changed') : 'new';
     });
 }
 function results(p) {
