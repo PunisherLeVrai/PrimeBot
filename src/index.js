@@ -86,7 +86,6 @@ client.once(Events.ClientReady, () => {
   }
 
   try {
-    require("./core/mvp").start(client);
     startWeeklyRoster(client);
     startAutomationRunner(client, {
       loopMs: 20_000,
@@ -112,7 +111,6 @@ client.once(Events.ClientReady, () => {
 // --------------------------------------------------
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
-    if (await require("./core/mvp").handle(interaction)) return;
     if (!interaction.isChatInputCommand()) return;
 
     const command = client.commands.get(interaction.commandName);
