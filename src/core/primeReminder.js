@@ -1,3 +1,5 @@
+const { fetchReactionUsers } = require("./reactionService");
+const { fetchMembers } = require("./memberService");
 // Assistant de rappel /prime : sélection d'un système et contrôle des réactions.
 const { getGuildConfig } = require('./guildConfig');
 const DAYS = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
@@ -13,23 +15,17 @@ async function missingPlayers(guild, system, day) {
   if (!channelId || !messageId) throw new Error('Salon ou message de disponibilités non configuré pour ce jour.');
   const channel = await guild.channels.fetch(channelId);
   if (!channel?.messages?.fetch || !channel.isTextBased()) throw new Error('Salon de disponibilités inaccessible.');
-  const message = await channel.messages.fetch(messageId);
+  const message = await channel.messages.fetch({ message: messageId, force: true });
   const roles = system.playerRoleIds || [];
   if (!roles.length) throw new Error('Aucun rôle joueur configuré pour cette équipe.');
-  const members = await guild.members.fetch();
+  const members = await fetchMembers(guild);
   const players = [...members.values()].filter(m => !m.user.bot && roles.some(id => m.roles.cache.has(id)));
   const answered = new Set();
   for (const emoji of ['✅','❌']) {
     const reaction = message.reactions.cache.find(r => r.emoji.name === emoji);
     if (!reaction) continue;
     // Ne jamais interpréter une erreur de lecture comme une absence de réponse.
-    let after;
-    while (true) {
-      const batch = await reaction.users.fetch({ limit: 100, ...(after ? { after } : {}) });
-      for (const user of batch.values()) answered.add(user.id);
-      after = batch.last()?.id;
-      if (batch.size < 100 || !after) break;
-    }
+    for (const id of await fetchReactionUsers(reaction)) answered.add(id);
   }
   return { channel, message, players: players.filter(m => !answered.has(m.id)), total: players.length };
 }
@@ -42,10 +38,10 @@ async function sendReminder(result, system, day, actorId) {
   // Discord limite chaque message à 2000 caractères.
   let chunk = header + `\n${link}\n\n`;
   for (const mention of mentions) {
-    if ((chunk + mention + ' ').length > 1900) { await result.channel.send({ content: chunk, allowedMentions: { users: missing.map(m => m.id) } }); chunk = ''; }
+    if ((chunk + mention + ' ').length > 1900) { await result.channel.send({ content: chunk, allowedMentions: { parse: ["users"] } }); chunk = ''; }
     chunk += mention + ' ';
   }
-  if (chunk.trim()) await result.channel.send({ content: chunk, allowedMentions: { users: missing.map(m => m.id) } });
+  if (chunk.trim()) await result.channel.send({ content: chunk, allowedMentions: { parse: ["users"] } });
   return { count: missing.length, channelId: result.channel.id };
 }
 module.exports = { DAYS, systems, getSystem, missingPlayers, sendReminder };

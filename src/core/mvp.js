@@ -26,8 +26,16 @@ function teamId(guild, id) {
 }
 function ids(text) { return [...new Set([...String(text).matchAll(/<@!?(\d{17,20})>/g)].map(m => m[1]))]; }
 async function members(guild, candidates) {
-    const list = await guild.members.fetch();
-    return [...new Set(candidates)].filter(id => list.has(id) && !list.get(id).user.bot);
+    const valid = [];
+    for (const id of new Set(candidates)) {
+        try {
+            const member = guild.members.cache.get(id) || await guild.members.fetch(id);
+            if (!member.user.bot) valid.push(id);
+        } catch (error) {
+            if (Number(error.code) !== 10007) throw error;
+        }
+    }
+    return valid;
 }
 function card(p) {
     const r = store.results(p);
@@ -48,8 +56,7 @@ async function launch(i, candidates, team, duration) {
     candidates = await members(i.guild, candidates);
     if (candidates.length < 2 || candidates.length > 25)
         throw Error('Il faut entre 2 et 25 candidats humains.');
-    if (!cfg.voteChannel) throw Error('Configure le salon des votes dans /setup ou /config_mvp.');
-    const channel = await i.guild.channels.fetch(cfg.voteChannel);
+    const channel = await i.guild.channels.fetch(cfg.voteChannel || i.channelId);
     if (!channel?.isTextBased() || typeof channel.send !== 'function')
         throw Error('Salon de vote invalide.');
     const p = { id: i.id, team, candidates, names: Object.fromEntries(candidates.map(id => [id, i.guild.members.cache.get(id).displayName])), votes: {}, ends: Date.now() + duration * 60000, channel: channel.id, voterRole: cfg.voterRole || null, resultChannel: cfg.resultChannel || null, rewardRole: cfg.rewardRole || null };
@@ -85,9 +92,10 @@ async function close(guild, id) {
                 const member = await guild.members.fetch(winner);
                 await member.roles.add(p.rewardRole, 'MVP PRIME').catch(e => console.error('[MVP][ROLE]', e));
             }
-        if (p.resultChannel && p.resultChannel !== p.channel) {
+        if (p.resultChannel && p.resultChannel !== p.channel && !p.resultMessage) {
             const dest = await guild.channels.fetch(p.resultChannel);
-            await dest.send({ embeds: [card(p)], allowedMentions: quiet });
+            const result = await dest.send({ embeds: [card(p)], allowedMentions: quiet, nonce: p.id, enforceNonce: true });
+            store.change(guild.id, g => { g.polls[id].resultMessage = result.id; });
         }
         store.change(guild.id, g => { g.polls[id].published = true; });
     }
@@ -207,8 +215,11 @@ function start(client) {
         try {
             for (const guild of client.guilds.cache.values())
                 for (const p of Object.values(store.get(guild.id).polls))
-                    if (!p.published && p.message && (p.closed || p.ends <= Date.now()))
-                        await close(guild, p.id).catch(e => console.error('[MVP][CLOSE]', e));
+                    if (!p.published && p.message && (!p.retryAt || p.retryAt <= Date.now()) && (p.closed || p.ends <= Date.now()))
+                        await close(guild, p.id).catch(e => {
+                            console.error('[MVP][CLOSE]', e);
+                            store.change(guild.id, g => { g.polls[p.id].retryAt = Date.now() + 300000; });
+                        });
         }
         finally {
             busy = false;

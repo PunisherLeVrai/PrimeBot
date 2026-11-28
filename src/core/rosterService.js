@@ -1,3 +1,4 @@
+const { fetchMembers } = require("./memberService");
 // Source de vérité de l'effectif : rôles Discord + configuration existante.
 const { getGuildConfig } = require("./guildConfig");
 const { resolvePosts, resolveMainRole } = require("./memberDisplay");
@@ -5,7 +6,7 @@ const { getPlayer } = require("./disciplineStore");
 const { teams } = require("./staffTools");
 
 async function snapshot(guild) {
-  await guild.members.fetch();
+  await fetchMembers(guild);
   const cfg = getGuildConfig(guild.id);
   const teamConfigs = teams(guild.id);
   const roleIds = [...new Set([

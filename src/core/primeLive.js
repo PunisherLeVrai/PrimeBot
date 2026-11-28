@@ -1,3 +1,5 @@
+const { fetchReactionUsers } = require("./reactionService");
+const { fetchMembers } = require("./memberService");
 // Lecture en direct des réactions : une erreur de lecture ne devient jamais une absence.
 const { systems, DAYS } = require('./primeReminder');
 async function liveStatus(guild, system, day) {
@@ -7,22 +9,16 @@ async function liveStatus(guild, system, day) {
   if (!channelId || !messageId) throw new Error('Salon ou message de disponibilités manquant.');
   const channel = await guild.channels.fetch(channelId);
   if (!channel?.isTextBased?.() || !channel.messages?.fetch) throw new Error('Salon inaccessible.');
-  const message = await channel.messages.fetch(messageId);
+  const message = await channel.messages.fetch({ message: messageId, force: true });
   const roleIds = system.playerRoleIds || [];
   if (!roleIds.length) throw new Error('Aucun rôle joueur configuré pour cette équipe.');
-  const members = await guild.members.fetch();
+  const members = await fetchMembers(guild);
   const players = [...members.values()].filter(m => !m.user.bot && roleIds.some(id => m.roles.cache.has(id)));
   const reacted = [new Set(), new Set()];
   for (const [i, emoji] of ['✅', '❌'].entries()) {
     const reaction = message.reactions.cache.find(r => r.emoji.name === emoji);
     if (!reaction) continue;
-    let after;
-    while (true) {
-      const batch = await reaction.users.fetch({ limit: 100, ...(after ? { after } : {}) });
-      for (const user of batch.values()) reacted[i].add(user.id);
-      after = batch.last()?.id;
-      if (batch.size < 100 || !after) break;
-    }
+    for (const id of await fetchReactionUsers(reaction)) reacted[i].add(id);
   }
   const yes = [], no = [], missing = [], conflicting = [];
   for (const m of players) {
@@ -33,7 +29,7 @@ async function liveStatus(guild, system, day) {
   }
   return { channel, message, yes, no, missing, conflicting, total: players.length, system, day };
 }
-function mentionList(members, max = 18) {
+function mentionList(members, max = 12) {
   const list = members.slice(0, max).map(m => `<@${m.id}>`).join(' · ');
   return list + (members.length > max ? `\n… et ${members.length - max} autres` : '') || 'Aucun';
 }
@@ -49,12 +45,12 @@ async function sendLiveReminder(report, delivery) {
     for (const member of recipients) {
       const tag = `<@${member.id}> `;
       if (chunk.length + tag.length > 1900) {
-        await report.channel.send({ content: chunk, allowedMentions: { users: recipients.map(m => m.id) } });
+        await report.channel.send({ content: chunk, allowedMentions: { parse: ["users"] } });
         chunk = '';
       }
       chunk += tag;
     }
-    if (chunk.trim()) await report.channel.send({ content: chunk, allowedMentions: { users: recipients.map(m => m.id) } });
+    if (chunk.trim()) await report.channel.send({ content: chunk, allowedMentions: { parse: ["users"] } });
     sent = recipients.length;
   }
   if (delivery === 'mp' || delivery === 'both') {
