@@ -4,7 +4,8 @@ const {
     UserSelectMenuBuilder,
     ButtonBuilder,
     ButtonStyle,
-    MessageFlags
+    MessageFlags,
+    PermissionFlagsBits
 } = require('discord.js');
 const { authorized, reject } = require('../core/staffTools');
 const { embed } = require('../core/primeTheme');
@@ -32,7 +33,11 @@ module.exports = {
         .setDescription('Publier et enregistrer une composition PRIME')
         .addStringOption(o => o.setName('formation').setDescription('Formation')
             .setRequired(true).setAutocomplete(true))
-        .addStringOption(o => o.setName('equipe').setDescription('Identifiant équipe (défaut si vide)')),
+        .addStringOption(o => o.setName('equipe').setDescription('Identifiant équipe (défaut si vide)'))
+        .addAttachmentOption(o => o.setName('photo').setDescription('Photo indépendante de la composition'))
+        .addRoleOption(o => o.setName('convoque').setDescription('Rôle à attribuer aux joueurs'))
+        .addRoleOption(o => o.setName('mention').setDescription('Rôle à notifier'))
+        .addBooleanOption(o => o.setName('everyone').setDescription('Notifier @everyone')),
 
     async autocomplete(i) {
         const query = i.options.getFocused().toLowerCase().replace(/[-\s]/g, '');
@@ -44,13 +49,52 @@ module.exports = {
 
     async execute(i) {
         if (!authorized(i)) return reject(i);
-        await i.deferReply();
+        await i.deferReply({ flags: MessageFlags.Ephemeral });
         try {
             const team = m.teamId(i.guildId, i.options.getString('equipe'));
             const formation = i.options.getString('formation');
             if (!Object.prototype.hasOwnProperty.call(m.formations, formation)) throw Error('Formation inconnue. Sélectionne une formation proposée.');
-            const posts = m.formations[formation].split(' ');
-            const ids = Array(posts.length).fill(null);
+            const photo = i.options.getAttachment('photo');
+            if (photo && !photo.contentType?.startsWith('image/')) throw Error('La pièce jointe doit être une image.');
+            const role = i.options.getRole('convoque');
+            const mention = i.options.getRole('mention');
+            const everyone = i.options.getBoolean('everyone') === true;
+            if (everyone && mention) throw Error('Choisis une seule notification.');
+            await editSession(i, { team, formation, photo, roleId: role?.id, mentionId: mention?.id, everyone });
+        } catch (error) {
+            await i.editReply({ content: error.message, components: [] });
+        }
+    },
+    async handle(i) {
+        if (!i.isButton() || i.customId !== 'compo-edit-published') return false;
+        if (!authorized(i)) { await reject(i); return true; }
+        await i.deferReply({ flags: MessageFlags.Ephemeral });
+        try {
+            const entry = Object.entries(store.get(i.guildId).compos).find(([, c]) => c.messageId === i.message.id && c.channelId === i.channelId);
+            if (!entry) throw Error('Cette composition a été remplacée ou n’est plus enregistrée.');
+            await editSession(i, { team: entry[0], formation: entry[1].formation, existing: entry[1], roleId: entry[1].roleId });
+        } catch (error) { await i.editReply({ content: error.message }); }
+        return true;
+    }
+};
+
+// Une seule publication simultanée par serveur, pour protéger les rôles partagés.
+const publishing = new Set();
+async function editSession(i, options) {
+    const { team, formation, existing, photo, roleId, mentionId, everyone } = options;
+    const baseline = store.get(i.guildId).compos[team];
+    const posts = m.formations[formation].split(' ');
+    const ids = existing ? [...existing.ids] : Array(posts.length).fill(null);
+    const effectiveRole = roleId || baseline?.roleId || i.guild.roles.cache.find(r => r.name.toLowerCase() === 'convoqué')?.id;
+    if (!effectiveRole) throw Error('Crée le rôle Convoqué ou sélectionne-le avec l’option convoque.');
+    if (everyone && !i.memberPermissions.has(PermissionFlagsBits.MentionEveryone)) throw Error('Permission MentionEveryone requise.');
+    if (mentionId) {
+        const role = await i.guild.roles.fetch(mentionId);
+        if (!role || (!role.mentionable && !i.memberPermissions.has(PermissionFlagsBits.MentionEveryone))) throw Error('Ce rôle ne peut pas être mentionné.');
+    }
+    const role = await i.guild.roles.fetch(effectiveRole);
+    if (!role || !role.editable || role.managed || role.id === i.guild.id) throw Error('Le rôle Convoqué doit être modifiable par PrimeBot.');
+
             const prefix = `compo:${i.id}:`;
             let position = 0;
             let busy = false;
@@ -109,13 +153,57 @@ module.exports = {
                             if (member.user.bot) throw Error('Un bot ne peut pas figurer dans la composition.');
                         }
                         m.teamId(i.guildId, team === 'principal' ? null : team);
-                        store.change(i.guildId, g => {
-                            g.compos[team] = { formation, ids: [...ids], at: Date.now() };
-                        });
-                        await i.editReply({
-                            embeds: [embed('COMPOSITION OFFICIELLE • ' + formationLabel(formation), posts.map((p, n) => `**${p}** · <@${ids[n]}>`).join('\n'))],
-                            components: [], allowedMentions: m.quiet
-                        });
+                        if (publishing.has(i.guildId)) throw Error('Une publication est déjà en cours.');
+                        publishing.add(i.guildId);
+                        try {
+                            const current = store.get(i.guildId).compos[team];
+                            if (JSON.stringify(current) !== JSON.stringify(baseline)) throw Error('La composition a changé. Relance la commande.');
+                            const channel = i.channel;
+                            const permissions = channel.permissionsFor(i.guild.members.me);
+                            for (const permission of [PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AddReactions, PermissionFlagsBits.ReadMessageHistory]) {
+                                if (!permissions?.has(permission)) throw Error('Permissions de publication ou de réactions insuffisantes.');
+                            }
+                            if (photo && !permissions.has(PermissionFlagsBits.AttachFiles)) throw Error('Permission Joindre des fichiers requise.');
+                            if (everyone && !permissions.has(PermissionFlagsBits.MentionEveryone)) throw Error('PrimeBot ne peut pas mentionner everyone.');
+                            const content = everyone ? '@everyone' : mentionId ? `<@&${mentionId}>` : '';
+                            const official = {
+                                embeds: [embed('COMPOSITION OFFICIELLE • ' + formationLabel(formation), posts.map((p, n) => `**${p}** · <@${ids[n]}>`).join('\n') + '\n\n**Réponse à la convocation**\n✅ Présent · ❌ Absent · 🎽 Remplaçant')],
+                                components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('compo-edit-published').setLabel('Modifier la composition').setStyle(ButtonStyle.Secondary))],
+                                allowedMentions: { parse: [] }
+                            };
+                            let published;
+                            if (existing) {
+                                published = await channel.messages.fetch(existing.messageId);
+                                await published.edit(official);
+                            } else {
+                                published = await channel.send({ ...official, content, allowedMentions: { parse: everyone ? ['everyone'] : [], roles: mentionId ? [mentionId] : [] }, ...(photo ? { files: [{ attachment: photo.url, name: photo.name }] } : {}) });
+                            }
+                            store.change(i.guildId, g => {
+                                g.compos[team] = { formation, ids: [...ids], at: Date.now(), channelId: channel.id, messageId: published.id, roleId: effectiveRole };
+                            });
+                            const failures = [];
+                            for (const emoji of ['✅', '❌', '🎽']) {
+                                try { await published.react(emoji); } catch (e) { failures.push('Réaction ' + emoji); console.error('[COMPO]', e); }
+                            }
+                            for (const id of ids) {
+                                try { const member = await i.guild.members.fetch(id); await member.roles.add(effectiveRole, 'Convocation PRIME'); }
+                                catch (e) { failures.push('Attribution ' + id); console.error('[COMPO]', e); }
+                            }
+                            if (current?.roleId) {
+                                const active = Object.values(store.get(i.guildId).compos);
+                                for (const id of current.ids) {
+                                    if (active.some(c => c.roleId === current.roleId && c.ids.includes(id))) continue;
+                                    try { const member = await i.guild.members.fetch(id); await member.roles.remove(current.roleId, 'Fin de convocation PRIME'); }
+                                    catch (e) { failures.push('Retrait ' + id); console.error('[COMPO]', e); }
+                                }
+                            }
+                            if (!existing && current?.messageId) {
+                                try { const oldChannel = await i.guild.channels.fetch(current.channelId); const old = await oldChannel.messages.fetch(current.messageId); await old.edit({ components: [] }); }
+                                catch (e) { console.error('[COMPO] Ancienne composition', e); }
+                            }
+                            finished = true;
+                            await i.editReply({ content: `Composition publiée : ${published.url}` + (failures.length ? `\nActions à vérifier : ${failures.join(', ').slice(0, 1200)}` : ''), embeds: [], components: [] });
+                        } finally { publishing.delete(i.guildId); }
                         finished = true;
                         collector.stop('published');
                         return;
@@ -144,8 +232,4 @@ module.exports = {
             collector.on('end', () => {
                 if (!finished && !busy) i.editReply({ embeds: [embed(title, 'Session expirée. Relance /compo.')], components: [] }).catch(console.error);
             });
-        } catch (error) {
-            await i.editReply({ content: error.message, components: [] });
-        }
-    }
-};
+}
