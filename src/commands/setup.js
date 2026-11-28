@@ -804,12 +804,18 @@ module.exports.execute =
                 default:
                   page === "Automations",
               },
-              { label: "Rapport hebdomadaire", value: "Rapport", default: page === "Rapport" }
+              { label: "Rapport hebdomadaire", value: "Rapport", default: page === "Rapport" },
+              { label: "Compétition & MVP", value: "MVP", default: page === "MVP" }
             )
         ),
       ];
 
-      if (page === "Rapport") {
+      if (page === "MVP") {
+        rows.push(new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId("mvp3:settings:open")
+            .setLabel("Configurer le MVP").setStyle(ButtonStyle.Primary)
+        ));
+      } else if (page === "Rapport") {
         rows.push(new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId(CID.reportToggle)
             .setLabel(draft.automations.rapportEffectif.enabled ? "Désactiver le rapport" : "Activer le rapport")

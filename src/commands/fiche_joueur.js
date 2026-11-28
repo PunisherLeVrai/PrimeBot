@@ -21,6 +21,7 @@ module.exports = {
       const pseudo = getUserPseudos(interaction.guildId, user.id);
       return interaction.editReply({ embeds: [embed(`JOUEUR  •  ${safe(player.name, 150)}`, `<@${user.id}>`)
         .addFields(
+          { name: "MVP remportés", value: String(require("../core/mvpStore").ranking(interaction.guildId).find(([id]) => id === user.id)?.[1] || 0), inline: true },
           { name: "Postes", value: safe(player.posts.join(" / ") || "Non renseignés"), inline: true },
           { name: "Rôle", value: safe(player.mainRole), inline: true },
           { name: "Équipes", value: String(player.teamIds.length), inline: true },

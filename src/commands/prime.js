@@ -99,6 +99,9 @@ function viewPayload(state, nonce) {
       .setCustomId(`prime3:${nonce}:select`).setPlaceholder("Sélectionner un joueur (25 premiers)")
       .addOptions(choices)));
   }
+  if (view === "home") {
+    components.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`prime3:${nonce}:mvp`).setLabel("Compétition & MVP").setStyle(ButtonStyle.Primary)));
+  }
   if (view === "pseudos") {
     components.push(new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`prime3:${nonce}:runPseudos`).setLabel("Synchroniser les pseudos").setStyle(ButtonStyle.Primary)
@@ -134,6 +137,19 @@ module.exports = {
       }
       const action = button.customId.split(":")[2];
       try {
+        if (action === "mvp") {
+          const rows = require("../core/mvpStore").ranking(button.guildId);
+          const polls = Object.values(require("../core/mvpStore").get(button.guildId).polls);
+          return button.reply({
+            embeds: [embed("COMPÉTITION • MVP", "**/compo** — Enregistrer une composition\n**/mvp** — Lancer un vote\n**/historique_mvp** — Historique\n\n**Classement général**\n" + (rows.slice(0, 15).map(([id, n]) => `<@${id}> · ${n} MVP`).join("\n") || "Aucun MVP"))
+              .addFields({ name: "Votes en cours", value: String(polls.filter(p => !p.closed && p.ends > Date.now()).length) })],
+            components: [new ActionRowBuilder().addComponents(
+              new ButtonBuilder().setCustomId("mvp3:settings:open").setLabel("Configuration MVP").setStyle(ButtonStyle.Secondary),
+              new ButtonBuilder().setCustomId("mvp3:launch:default").setLabel("MVP · Dernière compo").setStyle(ButtonStyle.Success)
+            )],
+            allowedMentions: { parse: [] },
+          });
+        }
         if (action === "liveReport" || action === "reminder") {
           const reportMode = action === "liveReport";
           const choices = systems(interaction.guildId).slice(0,25).map((s,i) => ({
