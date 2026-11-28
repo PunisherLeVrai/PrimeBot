@@ -112,6 +112,7 @@ client.once(Events.ClientReady, () => {
 // --------------------------------------------------
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
+    if (await require("./commands/compo").handle(interaction)) return;
     if (await require("./core/mvp").handle(interaction)) return;
     if (interaction.isAutocomplete()) {
       const command = client.commands.get(interaction.commandName);
