@@ -1,3 +1,5 @@
+const { fetchReactionUsers } = require("../core/reactionService");
+const { fetchMembers } = require("../core/memberService");
 const { brandedEmbed } = require("../core/primeTheme");
 // src/automations/runner.js
 // Runner des automations PRIME — CommonJS
@@ -435,9 +437,7 @@ async function runPseudoForGuild(
     getUserPseudos,
   } = require("../core/pseudoStore");
 
-  await guild.members
-    .fetch()
-    .catch(() => null);
+  await fetchMembers(guild);
 
   const members =
     guild.members.cache.filter(
@@ -549,14 +549,7 @@ async function safeFetchMessage(channel, messageId) {
 
 async function ensureFreshMessage(message) {
   if (!message) return null;
-
-  return message
-    .fetch({ force: true })
-    .catch(() =>
-      message
-        .fetch()
-        .catch(() => message)
-    );
+  return message.fetch(true);
 }
 
 function findReaction(message, emojiName) {
@@ -570,38 +563,7 @@ function findReaction(message, emojiName) {
 }
 
 async function fetchAllReactionUsers(reaction) {
-  const output = new Set();
-
-  if (!reaction?.users?.fetch) {
-    return output;
-  }
-
-  let after;
-
-  for (let page = 0; page < 15; page++) {
-    const users = await reaction.users
-      .fetch({
-        limit: 100,
-        after,
-      })
-      .catch(() => null);
-
-    if (!users?.size) break;
-
-    for (const user of users.values()) {
-      if (user?.id && !user.bot) {
-        output.add(user.id);
-      }
-    }
-
-    after = users.last()?.id;
-
-    if (!after || users.size < 100) {
-      break;
-    }
-  }
-
-  return output;
+  return fetchReactionUsers(reaction);
 }
 
 async function collectReactionUserIdsStrong(
@@ -822,10 +784,7 @@ async function getPlayersAndReactions(
     );
 
   if (
-    !yes.ok &&
-    yes.reason === "reactions_unavailable" &&
-    !no.ok &&
-    no.reason === "reactions_unavailable"
+    !yes.ok || !no.ok
   ) {
     return {
       ok: false,
@@ -837,9 +796,7 @@ async function getPlayersAndReactions(
     };
   }
 
-  await guild.members
-    .fetch()
-    .catch(() => null);
+  await fetchMembers(guild);
 
   const players =
     guild.members.cache.filter(
@@ -1458,7 +1415,10 @@ function startAutomationRunner(
   const lastIntegrity = new Map();
   let lastOrphanScan = null;
 
+  let tickRunning = false;
   async function tick() {
+    if (tickRunning) return;
+    tickRunning = true;
     try {
       if (!client?.guilds?.cache) return;
 
@@ -1713,6 +1673,8 @@ function startAutomationRunner(
         "[PRIME][AUTOMATION_TICK]",
         error
       );
+    } finally {
+      tickRunning = false;
     }
   }
 
