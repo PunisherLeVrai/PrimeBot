@@ -63,9 +63,30 @@ async function members(guild, candidates) {
     return valid;
 }
 function card(p) {
-    const r = store.results(p);
-    const description = p.closed ? (r.winners.length ? `**${r.winners.length > 1 ? 'Égalité' : 'MVP'} :** ${r.winners.map(id => `<@${id}>`).join(' · ')}` : 'Aucun vote enregistré.') : `Vote anonyme et modifiable jusqu’à la clôture · Clôture <t:${Math.floor(p.ends / 1000)}:R>\n${p.candidates.length} candidats · ${Object.keys(p.votes).length} votes`;
-    return embed(p.closed ? 'MVP • RÉSULTATS' : 'MVP • PLAYER OF THE NIGHT', description + '\n\n' + p.candidates.map(id => `<@${id}>${p.closed ? ` — ${r.counts[id]} vote(s)` : ''}`).join('\n'));
+    if (p.closed) {
+        const { counts } = store.results(p);
+        const scores = [...new Set(Object.values(counts).filter(count => count > 0))]
+            .sort((a, b) => b - a);
+        const medals = ['🥇 1️⃣', '🥈 2️⃣', '🥉 3️⃣'];
+        const podium = medals.map((medal, index) => {
+            const score = scores[index];
+            if (score === undefined) return `${medal} —`;
+            const players = p.candidates.filter(id => counts[id] === score);
+            return `${medal} ${players.map(id => `<@${id}>`).join(' · ')} — ${score} vote${score > 1 ? 's' : ''}`;
+        });
+        const sessionDate = new Intl.DateTimeFormat('fr-FR', {
+            timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric'
+        }).format(new Date(p.started || Number((BigInt(p.id) >> 22n) + 1420070400000n)));
+        return embed(`Session du ${sessionDate}`, [
+            '**MVP de la soirée**',
+            '',
+            ...podium,
+            '',
+            scores.length ? '**Félicitations à vous !**' : 'Aucun vote enregistré.'
+        ].join('\n'));
+    }
+    const description = `Vote anonyme et modifiable jusqu’à la clôture · Clôture <t:${Math.floor(p.ends / 1000)}:R>\n${p.candidates.length} candidats · ${Object.keys(p.votes).length} votes`;
+    return embed('MVP • PLAYER OF THE NIGHT', description + '\n\n' + p.candidates.map(id => `<@${id}>`).join('\n'));
 }
 function controls(p, guild) {
     if (p.closed)
@@ -86,7 +107,7 @@ async function launch(i, candidates, team, duration) {
     const channel = await i.guild.channels.fetch(cfg.voteChannel || i.channelId);
     if (!channel?.isTextBased() || typeof channel.send !== 'function')
         throw Error('Salon de vote invalide.');
-    const p = { id: i.id, team, candidates, names: Object.fromEntries(candidates.map(id => [id, i.guild.members.cache.get(id).displayName])), votes: {}, ends: Date.now() + duration * 60000, channel: channel.id, voterRole: cfg.voterRole || null, resultChannel: cfg.resultChannel || null, rewardRole: cfg.rewardRole || null };
+    const p = { id: i.id, team, candidates, names: Object.fromEntries(candidates.map(id => [id, i.guild.members.cache.get(id).displayName])), votes: {}, started: Date.now(), ends: Date.now() + duration * 60000, channel: channel.id, voterRole: cfg.voterRole || null, resultChannel: cfg.resultChannel || null, rewardRole: cfg.rewardRole || null };
     store.change(i.guildId, g => { g.polls[p.id] = p; });
     try {
         const msg = await channel.send({ embeds: [card(p)], components: controls(p), allowedMentions: quiet });
