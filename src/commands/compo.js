@@ -167,7 +167,17 @@ async function editSession(i, options) {
                             if (everyone && !permissions.has(PermissionFlagsBits.MentionEveryone)) throw Error('PrimeBot ne peut pas mentionner everyone.');
                             const content = everyone ? '@everyone' : mentionId ? `<@&${mentionId}>` : '';
                             const official = {
-                                embeds: [embed('COMPOSITION OFFICIELLE • ' + formationLabel(formation), posts.map((p, n) => `**${p}** · <@${ids[n]}>`).join('\n') + '\n\n**Réponse à la convocation**\n✅ Présent · ❌ Absent · 🎽 Remplaçant')],
+                                embeds: [embed('COMPOSITION OFFICIELLE', [
+                                    '📋 Merci de valider avant **19h45**',
+                                    '🎙️ RDV à **20h45 en voc**',
+                                    '⏱️ Fin prévue : **23h00 max** (susceptible de changer selon les événements)',
+                                    `⚽ Formation : **${formationLabel(formation)}**`,
+                                    '',
+                                    ...posts.map((p, n) => `**${p} :** <@${ids[n]}>`),
+                                    '',
+                                    '**Réponse à la convocation**',
+                                    '✅ Présent · ❌ Absent · 🎽 Remplaçant'
+                                ].join('\n'))],
                                 components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('compo-edit-published').setLabel('Modifier la composition').setStyle(ButtonStyle.Secondary))],
                                 allowedMentions: { parse: [] }
                             };
