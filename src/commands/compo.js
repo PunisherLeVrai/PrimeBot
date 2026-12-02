@@ -5,12 +5,16 @@ const {
     ButtonBuilder,
     ButtonStyle,
     MessageFlags,
-    PermissionFlagsBits
+    PermissionFlagsBits,
+    ModalBuilder,
+    TextInputBuilder,
+    TextInputStyle
 } = require('discord.js');
 const { authorized, reject } = require('../core/staffTools');
 const { embed } = require('../core/primeTheme');
 const m = require('../core/mvp');
 const store = require('../core/mvpStore');
+const { fetchReactionUsers } = require('../core/reactionService');
 
 const formationLabels = {
     '41212n': '4-1-2-1-2 (resserré)',
@@ -66,17 +70,80 @@ module.exports = {
         }
     },
     async handle(i) {
-        if (!i.isButton() || i.customId !== 'compo-edit-published') return false;
+        const actions = ['compo-edit-published', 'compo-report', 'compo-photo', 'compo-photo-remove'];
+        const modal = i.isModalSubmit() && i.customId.startsWith('compo-photo-url:');
+        if (!modal && (!i.isButton() || !actions.includes(i.customId))) return false;
         if (!authorized(i)) { await reject(i); return true; }
+        const messageId = modal ? i.customId.split(':')[1] : i.message.id;
+        const entry = Object.entries(store.get(i.guildId).compos).find(([, c]) => c.messageId === messageId && c.channelId === i.channelId);
+        if (!entry) {
+            await i.reply({ content: 'Cette composition n’est plus active.', flags: MessageFlags.Ephemeral });
+            return true;
+        }
+        if (i.customId === 'compo-photo') {
+            await i.showModal(new ModalBuilder().setCustomId('compo-photo-url:' + messageId)
+                .setTitle('Modifier la photo')
+                .addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder()
+                    .setCustomId('url').setLabel('Lien HTTPS direct vers une image')
+                    .setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(2000))));
+            return true;
+        }
         await i.deferReply({ flags: MessageFlags.Ephemeral });
         try {
-            const entry = Object.entries(store.get(i.guildId).compos).find(([, c]) => c.messageId === i.message.id && c.channelId === i.channelId);
-            if (!entry) throw Error('Cette composition a été remplacée ou n’est plus enregistrée.');
-            await editSession(i, { team: entry[0], formation: entry[1].formation, existing: entry[1], roleId: entry[1].roleId });
+            if (i.customId === 'compo-report') {
+                await report(i, entry[1]);
+            } else if (modal || i.customId === 'compo-photo-remove') {
+                if (publishing.has(i.guildId)) throw Error('Une modification est déjà en cours.');
+                publishing.add(i.guildId);
+                try {
+                    const current = store.get(i.guildId).compos[entry[0]];
+                    if (current?.messageId !== messageId) throw Error('Composition remplacée.');
+                    const message = await i.channel.messages.fetch({ message: messageId, force: true });
+                    if (modal) {
+                        const url = new URL(i.fields.getTextInputValue('url').trim());
+                        // Limiter les téléchargements aux pièces jointes Discord, pas aux hôtes arbitraires.
+                        if (url.protocol !== 'https:' || !['cdn.discordapp.com', 'media.discordapp.net'].includes(url.hostname) || url.port || url.username || url.password || !/^\/attachments\/\d+\/\d+\/[^/]+\.(png|jpe?g|gif|webp)$/i.test(url.pathname)) throw Error('Utilise le lien direct d’une image jointe sur Discord (PNG, JPG, GIF ou WEBP).');
+                        if (!i.channel.permissionsFor(i.guild.members.me)?.has(PermissionFlagsBits.AttachFiles)) throw Error('Permission Joindre des fichiers requise.');
+                        await message.edit({ attachments: [], files: [{ attachment: url.href, name: 'composition.' + url.pathname.split('.').pop().toLowerCase() }], components: publishedButtons(), allowedMentions: { parse: [] } });
+                    } else {
+                        await message.edit({ attachments: [], components: publishedButtons(), allowedMentions: { parse: [] } });
+                    }
+                    await i.editReply({ content: 'Photo actualisée : ' + message.url });
+                } finally { publishing.delete(i.guildId); }
+            } else {
+                await editSession(i, { team: entry[0], formation: entry[1].formation, existing: entry[1], roleId: entry[1].roleId });
+            }
         } catch (error) { await i.editReply({ content: error.message }); }
         return true;
     }
 };
+
+// Boutons persistants : le gestionnaire global les reçoit après redémarrage.
+function publishedButtons() {
+    return [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('compo-edit-published').setLabel('Modifier la composition').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('compo-photo').setLabel('Modifier la photo').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('compo-photo-remove').setLabel('Supprimer la photo').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId('compo-report').setLabel('Rapport').setStyle(ButtonStyle.Primary)
+    )];
+}
+
+async function report(i, composition) {
+    const message = await i.channel.messages.fetch({ message: composition.messageId, force: true });
+    const emojis = ['✅', '❌', '🎽'];
+    const responses = await Promise.all(emojis.map(async emoji => {
+        const reaction = message.reactions.cache.find(r => r.emoji.name === emoji);
+        return reaction ? fetchReactionUsers(reaction) : new Set();
+    }));
+    const groups = [[], [], [], [], []];
+    for (const id of new Set(composition.ids.filter(Boolean))) {
+        const choices = responses.map((users, n) => users.has(id) ? n : -1).filter(n => n !== -1);
+        groups[choices.length === 0 ? 3 : choices.length > 1 ? 4 : choices[0]].push(`<@${id}>`);
+    }
+    const labels = ['✅ Présents', '❌ Absents', '🎽 Remplaçants', '⏳ Sans réponse', '⚠️ Réponses multiples'];
+    const description = groups.map((group, n) => `**${labels[n]} (${group.length})**\n${group.join(' · ') || 'Aucun'}`).join('\n\n');
+    await i.editReply({ embeds: [embed('RAPPORT DE CONVOCATION', description + `\n\n**Total : ${groups.reduce((sum, group) => sum + group.length, 0)} convoqués**\nActualisé <t:${Math.floor(Date.now() / 1000)}:R>`) ], allowedMentions: { parse: [] } });
+}
 
 // Une seule publication simultanée par serveur, pour protéger les rôles partagés.
 const publishing = new Set();
@@ -104,7 +171,7 @@ async function editSession(i, options) {
             // Le sélecteur natif Discord recherche les membres sans charger tout le serveur.
             function payload(note = '') {
                 const description = posts.map((p, n) =>
-                    `${n === position ? '▶ ' : ''}**${p}** · ${ids[n] ? `<@${ids[n]}>` : 'À sélectionner'}`
+                    `${n === position ? '▶ ' : ''}**${p}** · ${ids[n] ? `<@${ids[n]}>` : 'IA / poste libre'}`
                 ).join('\n');
                 const select = new UserSelectMenuBuilder()
                     .setCustomId(prefix + 'select:' + position)
@@ -112,9 +179,9 @@ async function editSession(i, options) {
                     .setMinValues(1).setMaxValues(1);
                 const buttons = new ActionRowBuilder().addComponents(
                     new ButtonBuilder().setCustomId(prefix + 'prev').setLabel('Précédent').setStyle(ButtonStyle.Secondary).setDisabled(position === 0),
-                    new ButtonBuilder().setCustomId(prefix + 'next').setLabel('Suivant').setStyle(ButtonStyle.Secondary).setDisabled(position === posts.length - 1),
+                    new ButtonBuilder().setCustomId(prefix + 'next').setLabel('Suivant / passer').setStyle(ButtonStyle.Secondary).setDisabled(position === posts.length - 1),
                     new ButtonBuilder().setCustomId(prefix + 'clear').setLabel('Retirer').setStyle(ButtonStyle.Secondary).setDisabled(!ids[position]),
-                    new ButtonBuilder().setCustomId(prefix + 'publish').setLabel('Publier').setStyle(ButtonStyle.Success).setDisabled(ids.some(id => !id)),
+                    new ButtonBuilder().setCustomId(prefix + 'publish').setLabel('Publier').setStyle(ButtonStyle.Success).setDisabled(!ids.some(Boolean)),
                     new ButtonBuilder().setCustomId(prefix + 'cancel').setLabel('Annuler').setStyle(ButtonStyle.Danger)
                 );
                 return {
@@ -146,9 +213,10 @@ async function editSession(i, options) {
                         return;
                     }
                     if (action === 'publish') {
-                        if (ids.some(id => !id) || new Set(ids).size !== posts.length) throw Error('Composition incomplète.');
+                        const selected = ids.filter(Boolean);
+                        if (!selected.length || new Set(selected).size !== selected.length) throw Error('Sélectionne au moins un joueur, sans doublon.');
                         // Vérification individuelle uniquement, sans requête globale opcode 8.
-                        for (const id of ids) {
+                        for (const id of selected) {
                             const member = await i.guild.members.fetch({ user: id, force: true });
                             if (member.user.bot) throw Error('Un bot ne peut pas figurer dans la composition.');
                         }
@@ -173,12 +241,12 @@ async function editSession(i, options) {
                                     '⏱️ Fin prévue : **23h00 max** (susceptible de changer selon les événements)',
                                     `⚽ Formation : **${formationLabel(formation)}**`,
                                     '',
-                                    ...posts.map((p, n) => `**${p} :** <@${ids[n]}>`),
+                                    ...posts.map((p, n) => `**${p} :** ${ids[n] ? `<@${ids[n]}>` : 'IA'}`),
                                     '',
                                     '**Réponse à la convocation**',
                                     '✅ Présent · ❌ Absent · 🎽 Remplaçant'
                                 ].join('\n'))],
-                                components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('compo-edit-published').setLabel('Modifier la composition').setStyle(ButtonStyle.Secondary))],
+                                components: publishedButtons(),
                                 allowedMentions: { parse: [] }
                             };
                             let published;
@@ -195,13 +263,13 @@ async function editSession(i, options) {
                             for (const emoji of ['✅', '❌', '🎽']) {
                                 try { await published.react(emoji); } catch (e) { failures.push('Réaction ' + emoji); console.error('[COMPO]', e); }
                             }
-                            for (const id of ids) {
+                            for (const id of selected) {
                                 try { const member = await i.guild.members.fetch(id); await member.roles.add(effectiveRole, 'Convocation PRIME'); }
                                 catch (e) { failures.push('Attribution ' + id); console.error('[COMPO]', e); }
                             }
                             if (current?.roleId) {
                                 const active = Object.values(store.get(i.guildId).compos);
-                                for (const id of current.ids) {
+                                for (const id of current.ids.filter(Boolean)) {
                                     if (active.some(c => c.roleId === current.roleId && c.ids.includes(id))) continue;
                                     try { const member = await i.guild.members.fetch(id); await member.roles.remove(current.roleId, 'Fin de convocation PRIME'); }
                                     catch (e) { failures.push('Retrait ' + id); console.error('[COMPO]', e); }
