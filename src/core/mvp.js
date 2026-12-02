@@ -52,7 +52,7 @@ function teamId(guild, id) {
 function ids(text) { return [...new Set([...String(text).matchAll(/<@!?(\d{17,20})>/g)].map(m => m[1]))]; }
 async function members(guild, candidates) {
     const valid = [];
-    for (const id of new Set(candidates)) {
+    for (const id of new Set(candidates.filter(Boolean))) {
         try {
             const member = guild.members.cache.get(id) || await guild.members.fetch(id);
             if (!member.user.bot) valid.push(id);
@@ -88,10 +88,37 @@ function card(p) {
     const description = `Vote anonyme et modifiable jusqu’à la clôture · Clôture <t:${Math.floor(p.ends / 1000)}:R>\n${p.candidates.length} candidats · ${Object.keys(p.votes).length} votes`;
     return embed('MVP • PLAYER OF THE NIGHT', description + '\n\n' + p.candidates.map(id => `<@${id}>`).join('\n'));
 }
+// Le rapport ne révèle jamais l'association votant / candidat.
+function liveReport(p) {
+    const { counts } = store.results(p);
+    const ranked = [...p.candidates].sort((a, b) => counts[b] - counts[a]);
+    const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+    const expired = Boolean(p.closed) || Date.now() >= p.ends;
+    const lines = ranked.map((id, index) => {
+        const rank = ranked.findIndex(other => counts[other] === counts[id]) + 1;
+        const percent = total ? (100 * counts[id] / total).toFixed(1).replace('.', ',') : '0';
+        return `${rank}. <@${id}> — **${counts[id]}** vote(s) · ${percent} %`;
+    });
+    return embed('MVP • RAPPORT STAFF', [
+        `**État :** ${expired ? 'Terminé' : 'En cours'}`,
+        `**Clôture :** <t:${Math.floor(p.ends / 1000)}:F>`,
+        `**Votes enregistrés :** ${total}`,
+        `**Candidats :** ${p.candidates.length}`,
+        ...(!p.voterRole ? [`**Participation :** ${total}/${p.candidates.length}`] : []),
+        '', '**Classement provisoire**', ...lines,
+        '', 'Les joueurs peuvent modifier leur vote jusqu’à l’échéance.'
+    ].join('\n')).setTimestamp();
+}
 function controls(p, guild) {
     if (p.closed)
         return [];
-    return [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`mvp3:vote:${p.id}`).setPlaceholder('Choisir ton MVP').addOptions(p.candidates.map(id => ({ label: p.names[id].slice(0, 100), value: id }))))];
+    return [
+        new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`mvp3:vote:${p.id}`).setPlaceholder('Choisir ton MVP').addOptions(p.candidates.map(id => ({ label: p.names[id].slice(0, 100), value: id })))),
+        new ActionRowBuilder().addComponents(new ButtonBuilder()
+            .setCustomId(`mvp3:report:${p.id}`)
+            .setLabel('Rapport MVP • Staff')
+            .setStyle(ButtonStyle.Secondary))
+    ];
 }
 async function launch(i, candidates, team, duration) {
     const cfg = store.get(i.guildId).config;
@@ -163,7 +190,7 @@ async function handle(i) {
             const compo = store.get(i.guildId).compos[team];
             if (!compo) throw Error('Aucune composition enregistrée pour cette équipe.');
             const response = await i.reply({
-                embeds: [embed('MVP • CONFIRMATION', compo.ids.map(id => `<@${id}>`).join('\n'))],
+                embeds: [embed('MVP • CONFIRMATION', compo.ids.filter(Boolean).map(id => `<@${id}>`).join('\n'))],
                 components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`mvpConfirm:${i.id}`).setLabel('Confirmer le lancement').setStyle(ButtonStyle.Success))],
                 flags: MessageFlags.Ephemeral, fetchReply: true, allowedMentions: quiet,
             });
@@ -231,6 +258,16 @@ async function handle(i) {
         const p = store.get(i.guildId).polls[id];
         if (!p || p.message !== i.message.id)
             throw Error('Scrutin introuvable.');
+        if (action === 'report') {
+            if (!authorized(i))
+                throw Error('Rapport réservé au staff.');
+            await i.reply({
+                embeds: [liveReport(p)],
+                allowedMentions: quiet,
+                flags: MessageFlags.Ephemeral
+            });
+            return true;
+        }
         if (action === 'close') {
             if (!authorized(i))
                 throw Error('Clôture réservée au staff.');
