@@ -5,11 +5,14 @@ const m = require('../core/mvp');
 const store = require('../core/mvpStore');
 module.exports = { data: new SlashCommandBuilder().setName('mvp').setDescription('Lancer une élection MVP')
         .addStringOption(o => o.setName('source').setDescription('Source des candidats').setRequired(true).addChoices(...['compo', 'message', 'role', 'manuel'].map(value => ({ name: value, value }))))
-        .addStringOption(o => o.setName('equipe').setDescription('Identifiant équipe'))
+        .addStringOption(o => o.setName('equipe').setDescription('Équipe').setAutocomplete(true))
         .addRoleOption(o => o.setName('role').setDescription('Rôle des candidats'))
         .addStringOption(o => o.setName('message').setDescription('Lien du message de composition'))
         .addStringOption(o => o.setName('joueurs').setDescription('Mentions des candidats'))
         .addIntegerOption(o => o.setName('duree').setDescription('Minutes').setMinValue(1).setMaxValue(1440)),
+    async autocomplete(i) {
+        await i.respond(require('../core/teamChoices').choices(i.guildId, i.options.getFocused()));
+    },
     async execute(i) {
         if (!authorized(i))
             return reject(i);

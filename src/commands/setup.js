@@ -531,6 +531,11 @@ function ensureGlobalSetupListener(client) {
             .catch(() => {});
         }
 
+        if (!isStaff(interaction.member, getGuildConfig(interaction.guildId) || {})) {
+          const response = { content: "Accès staff retiré.", flags: MessageFlags.Ephemeral };
+          if (interaction.deferred || interaction.replied) return interaction.followUp(response).catch(() => {});
+          return interaction.reply(response).catch(() => {});
+        }
         await session.handle(interaction);
       } catch (error) {
         console.error(
@@ -554,7 +559,7 @@ module.exports.data =
     .setDefaultMemberPermissions(0n);
 
 module.exports.execute =
-  async function execute(interaction) {
+  async function execute(interaction, clientOrOptions) {
     if (!interaction.inGuild()) {
       return interaction.reply({
         content: "⛔",
@@ -587,7 +592,8 @@ module.exports.execute =
     }
 
     // Le setup est visible pour la formation dans un salon réservé au staff.
-    const privateStaffChannel = !interaction.channel.permissionsFor(interaction.guild.roles.everyone)?.has(PermissionsBitField.Flags.ViewChannel);
+    const privateMode = clientOrOptions?.privateMode === true;
+    const privateStaffChannel = privateMode || !interaction.channel.permissionsFor(interaction.guild.roles.everyone)?.has(PermissionsBitField.Flags.ViewChannel);
     if (!privateStaffChannel) {
       return interaction.reply({ content: "Utilise /setup dans un salon privé réservé au staff pour partager la formation en sécurité.", flags: MessageFlags.Ephemeral });
     }
@@ -1885,6 +1891,7 @@ module.exports.execute =
       ],
 
       components: pageRows(),
+      ...(privateMode ? { flags: MessageFlags.Ephemeral } : {}),
     });
 
     SESSIONS.set(

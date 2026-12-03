@@ -2,6 +2,7 @@ const {
     SlashCommandBuilder,
     ActionRowBuilder,
     UserSelectMenuBuilder,
+    StringSelectMenuBuilder,
     ButtonBuilder,
     ButtonStyle,
     MessageFlags,
@@ -37,13 +38,14 @@ module.exports = {
         .setDescription('Publier et enregistrer une composition PRIME')
         .addStringOption(o => o.setName('formation').setDescription('Formation')
             .setRequired(true).setAutocomplete(true))
-        .addStringOption(o => o.setName('equipe').setDescription('Identifiant équipe (défaut si vide)'))
+        .addStringOption(o => o.setName('equipe').setDescription('Équipe (défaut si vide)').setAutocomplete(true))
         .addAttachmentOption(o => o.setName('photo').setDescription('Photo indépendante de la composition'))
         .addRoleOption(o => o.setName('convoque').setDescription('Rôle à attribuer aux joueurs'))
         .addRoleOption(o => o.setName('mention').setDescription('Rôle à notifier'))
         .addBooleanOption(o => o.setName('everyone').setDescription('Notifier @everyone')),
 
     async autocomplete(i) {
+        if (i.options.getFocused(true).name === 'equipe') return i.respond(require('../core/teamChoices').choices(i.guildId, i.options.getFocused()));
         const query = i.options.getFocused().toLowerCase().replace(/[-\s]/g, '');
         const choices = Object.keys(m.formations)
             .filter(value => formationLabel(value).toLowerCase().replace(/[-\s]/g, '').includes(query) || value.includes(query))
@@ -129,7 +131,9 @@ function publishedButtons() {
 }
 
 async function report(i, composition) {
-    const message = await i.channel.messages.fetch({ message: composition.messageId, force: true });
+    const channel = await i.guild.channels.fetch(composition.channelId);
+    if (!channel?.permissionsFor(i.member)?.has(PermissionFlagsBits.ViewChannel) || !channel.permissionsFor(i.member)?.has(PermissionFlagsBits.ReadMessageHistory)) throw Error('Salon de composition inaccessible.');
+    const message = await channel.messages.fetch({ message: composition.messageId, force: true });
     const emojis = ['✅', '❌', '🎽'];
     const responses = await Promise.all(emojis.map(async emoji => {
         const reaction = message.reactions.cache.find(r => r.emoji.name === emoji);
@@ -147,11 +151,22 @@ async function report(i, composition) {
 
 // Une seule publication simultanée par serveur, pour protéger les rôles partagés.
 const publishing = new Set();
+function lineupFor(formation, initial) {
+    const posts = m.formations[formation].split(' ');
+    const oldPosts = initial && m.formations[initial.formation]?.split(' ');
+    return posts.map(post => oldPosts ? initial.ids[oldPosts.indexOf(post)] || null : null);
+}
+function assignPlayer(ids, position, id) {
+    const previousPosition = ids.findIndex((value, n) => value === id && n !== position);
+    if (previousPosition !== -1) ids[previousPosition] = ids[position] || null;
+    ids[position] = id;
+}
+
 async function editSession(i, options) {
-    const { team, formation, existing, photo, roleId, mentionId, everyone } = options;
+    const { team, formation, existing, photo, roleId, mentionId, everyone, copy, targetChannel } = options;
     const baseline = store.get(i.guildId).compos[team];
     const posts = m.formations[formation].split(' ');
-    const ids = existing ? [...existing.ids] : Array(posts.length).fill(null);
+    const ids = lineupFor(formation, existing || copy);
     const effectiveRole = roleId || baseline?.roleId || i.guild.roles.cache.find(r => r.name.toLowerCase() === 'convoqué')?.id;
     if (!effectiveRole) throw Error('Crée le rôle Convoqué ou sélectionne-le avec l’option convoque.');
     if (everyone && !i.memberPermissions.has(PermissionFlagsBits.MentionEveryone)) throw Error('Permission MentionEveryone requise.');
@@ -160,7 +175,7 @@ async function editSession(i, options) {
         if (!role || (!role.mentionable && !i.memberPermissions.has(PermissionFlagsBits.MentionEveryone))) throw Error('Ce rôle ne peut pas être mentionné.');
     }
     const role = await i.guild.roles.fetch(effectiveRole);
-    if (!role || !role.editable || role.managed || role.id === i.guild.id) throw Error('Le rôle Convoqué doit être modifiable par PrimeBot.');
+    if (!m.safeReward(i.guild, role)) throw Error('Le rôle Convoqué doit être modifiable et sans permission privilégiée.');
 
             const prefix = `compo:${i.id}:`;
             let position = 0;
@@ -175,7 +190,7 @@ async function editSession(i, options) {
                 ).join('\n');
                 const select = new UserSelectMenuBuilder()
                     .setCustomId(prefix + 'select:' + position)
-                    .setPlaceholder(`Sélectionner le joueur — ${posts[position]}`)
+                    .setPlaceholder(`Joueur / échange — ${posts[position]}`)
                     .setMinValues(1).setMaxValues(1);
                 const buttons = new ActionRowBuilder().addComponents(
                     new ButtonBuilder().setCustomId(prefix + 'prev').setLabel('Précédent').setStyle(ButtonStyle.Secondary).setDisabled(position === 0),
@@ -185,8 +200,13 @@ async function editSession(i, options) {
                     new ButtonBuilder().setCustomId(prefix + 'cancel').setLabel('Annuler').setStyle(ButtonStyle.Danger)
                 );
                 return {
-                    embeds: [embed(title, `${description}\n\n**${ids.filter(Boolean).length}/${posts.length} joueurs**${note ? '\n' + note : ''}`)],
-                    components: [new ActionRowBuilder().addComponents(select), buttons],
+                    embeds: [embed(title, `${description}\n\n**${ids.filter(Boolean).length}/${posts.length} joueurs**\nChoisis un poste directement. Sélectionner un joueur déjà placé échange les deux postes.${note ? '\n' + note : ''}`)],
+                    components: [
+                        new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+                            .setCustomId(prefix + 'position').setPlaceholder('Accéder directement à un poste')
+                            .addOptions(posts.map((p, n) => ({ label: `${p} — ${ids[n] ? 'Attribué' : 'IA'}`, value: String(n), default: n === position })))),
+                        new ActionRowBuilder().addComponents(select), buttons
+                    ],
                     allowedMentions: m.quiet
                 };
             }
@@ -226,7 +246,8 @@ async function editSession(i, options) {
                         try {
                             const current = store.get(i.guildId).compos[team];
                             if (JSON.stringify(current) !== JSON.stringify(baseline)) throw Error('La composition a changé. Relance la commande.');
-                            const channel = i.channel;
+                            const channel = targetChannel || i.channel;
+                            if (!channel.permissionsFor(c.member)?.has(PermissionFlagsBits.ViewChannel) || !channel.permissionsFor(c.member)?.has(PermissionFlagsBits.SendMessages)) throw Error('Salon de publication inaccessible.');
                             const permissions = channel.permissionsFor(i.guild.members.me);
                             for (const permission of [PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AddReactions, PermissionFlagsBits.ReadMessageHistory]) {
                                 if (!permissions?.has(permission)) throw Error('Permissions de publication ou de réactions insuffisantes.');
@@ -286,16 +307,20 @@ async function editSession(i, options) {
                         collector.stop('published');
                         return;
                     }
-                    if (action === 'prev') position = Math.max(0, position - 1);
+                    if (action === 'position') {
+                        const n = Number(c.values[0]);
+                        if (!Number.isInteger(n) || n < 0 || n >= posts.length) throw Error('Poste invalide.');
+                        position = n;
+                    }
+                    else if (action === 'prev') position = Math.max(0, position - 1);
                     else if (action === 'next') position = Math.min(posts.length - 1, position + 1);
                     else if (action === 'clear') ids[position] = null;
                     else if (action.startsWith('select:')) {
                         if (action !== 'select:' + position) throw Error('Ce sélecteur a expiré. Réessaie.');
                         const id = c.values[0];
-                        if (ids.some((value, n) => value === id && n !== position)) throw Error('Ce joueur occupe déjà un autre poste.');
                         const valid = await m.members(i.guild, [id]);
                         if (valid.length !== 1) throw Error('Sélectionne un membre humain du serveur.');
-                        ids[position] = id;
+                        assignPlayer(ids, position, id);
                         if (position < posts.length - 1) position++;
                     }
                     await i.editReply(payload());
@@ -311,3 +336,10 @@ async function editSession(i, options) {
                 if (!finished && !busy) i.editReply({ embeds: [embed(title, 'Session expirée. Relance /compo.')], components: [] }).catch(console.error);
             });
 }
+
+// Réutilisation des assistants depuis le centre PRIME, sans simuler une commande slash.
+module.exports.editSession = editSession;
+module.exports.report = report;
+module.exports.formationLabel = formationLabel;
+module.exports.lineupFor = lineupFor;
+module.exports.assignPlayer = assignPlayer;
