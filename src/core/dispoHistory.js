@@ -1,20 +1,17 @@
 // Archives journalières des disponibilités par serveur et par équipe.
 const fs = require("fs");
 const path = require("path");
-const FILE = path.join(__dirname, "..", "config", "dispoHistory.json");
+const FILE = require("./dataPaths").files["dispoHistory.json"];
+const { readObject, hasGuilds, atomicWrite } = require("./jsonStorage");
 function read() {
-  try { return JSON.parse(fs.readFileSync(FILE, "utf8")); }
-  catch { return { guilds: {} }; }
+  return readObject(FILE, { guilds: {} }, hasGuilds);
 }
 function archive(guildId, availabilityId, day, snapshot) {
   const data = read();
   const guild = data.guilds[guildId] ||= {};
   const team = guild[availabilityId] ||= {};
   team[day] = { ...snapshot, archivedAt: new Date().toISOString() };
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  const temporary = `${FILE}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify(data, null, 2), "utf8");
-  fs.renameSync(temporary, FILE);
+  atomicWrite(FILE, JSON.stringify(data, null, 2));
   return team[day];
 }
 function getGuild(guildId) { return read().guilds[guildId] || {}; }

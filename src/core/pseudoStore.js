@@ -10,8 +10,9 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT_DIR = path.join(__dirname, "..", "..");
-const DATA_DIR = path.join(ROOT_DIR, "src", "config");
-const STORE_PATH = path.join(DATA_DIR, "pseudos.json");
+const { DATA_DIR, files } = require("./dataPaths");
+const { readObject, hasGuilds, atomicWrite } = require("./jsonStorage");
+const STORE_PATH = files["pseudos.json"];
 
 const DEFAULT_DATA = {
   version: 3,
@@ -33,16 +34,7 @@ function ensureFile() {
 }
 
 function safeReadJson(filePath, fallback) {
-  try {
-    const raw = fs.readFileSync(filePath, "utf8");
-    const data = JSON.parse(raw);
-
-    return data && typeof data === "object"
-      ? data
-      : fallback;
-  } catch {
-    return fallback;
-  }
+  return readObject(filePath, fallback, hasGuilds);
 }
 
 function readAll() {
@@ -74,11 +66,7 @@ function writeAll(data) {
 
   data.version = 3;
 
-  fs.writeFileSync(
-    STORE_PATH,
-    JSON.stringify(data, null, 2),
-    "utf8"
-  );
+  atomicWrite(STORE_PATH, JSON.stringify(data, null, 2));
 }
 
 function normalizeValue(value, max = 40) {

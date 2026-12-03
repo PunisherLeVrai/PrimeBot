@@ -5,8 +5,9 @@ const fs = require("fs");
 const path = require("path");
 
 const SRC_DIR = path.join(__dirname, "..");
-const DATA_DIR = path.join(SRC_DIR, "config");
-const CONFIG_PATH = path.join(DATA_DIR, "servers.json");
+const { DATA_DIR, files } = require("./dataPaths");
+const { readObject, hasGuilds, atomicWrite } = require("./jsonStorage");
+const CONFIG_PATH = files["servers.json"];
 
 const DEFAULT_DATA = {
   version: 5,
@@ -81,13 +82,7 @@ function ensureFile() {
 }
 
 function safeReadJson(filePath, fallback) {
-  try {
-    const raw = fs.readFileSync(filePath, "utf8");
-    const data = JSON.parse(raw);
-    return data && typeof data === "object" ? data : fallback;
-  } catch {
-    return fallback;
-  }
+  return readObject(filePath, fallback, hasGuilds);
 }
 
 function readAll() {
@@ -116,7 +111,7 @@ function readAll() {
 function writeAll(data) {
   ensureFile();
   data.version = DEFAULT_DATA.version;
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(data, null, 2), "utf8");
+  atomicWrite(CONFIG_PATH, JSON.stringify(data, null, 2));
 }
 
 function uniqIds(input, { max = null } = {}) {
@@ -535,7 +530,10 @@ function getGuildConfig(guildId) {
   const data = readAll();
   const config = data.guilds[String(guildId)];
 
-  return config ? normalizeGuild(config) : null;
+  if (!config) return null;
+  const normalized = normalizeGuild(config);
+  normalized.staffRoleIds = normalized.staffRoleIds.filter(id => id !== String(guildId));
+  return normalized;
 }
 
 function upsertGuildConfig(guildId, patch) {
@@ -546,6 +544,7 @@ function upsertGuildConfig(guildId, patch) {
 
   const current = normalizeGuild(data.guilds[id] || {});
   const source = patch && typeof patch === "object" ? patch : {};
+  if (source.staffRoleIds?.includes?.(id)) throw new Error("@everyone ne peut pas être un rôle staff.");
 
   const mergedAutomations = normalizeAutomations({
     ...current.automations,
@@ -694,6 +693,7 @@ function upsertGuildConfig(guildId, patch) {
     automations: mergedAutomations,
   });
 
+  merged.staffRoleIds = merged.staffRoleIds.filter(roleId => roleId !== id);
   merged.updatedAt = new Date().toISOString();
 
   data.version = DEFAULT_DATA.version;
@@ -714,6 +714,7 @@ function exportAllConfig() {
 
   for (const [guildId, config] of Object.entries(data.guilds || {})) {
     output.guilds[guildId] = normalizeGuild(config);
+    output.guilds[guildId].staffRoleIds = output.guilds[guildId].staffRoleIds.filter(id => id !== guildId);
   }
 
   return output;

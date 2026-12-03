@@ -3,7 +3,7 @@ const { getGuildConfig } = require("./guildConfig");
 function authorized(interaction) {
   if (!interaction.inGuild()) return false;
   const cfg = getGuildConfig(interaction.guildId);
-  const roles = cfg?.staffRoleIds || [];
+  const roles = (cfg?.staffRoleIds || []).filter(id => String(id) !== String(interaction.guildId));
   return interaction.inGuild() && (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
     roles.some(id => interaction.member?.roles?.cache?.has(id) || (Array.isArray(interaction.member?.roles) && interaction.member.roles.includes(id))));
 }

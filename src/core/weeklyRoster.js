@@ -66,9 +66,8 @@ async function reportForGuild(guild, channelId, { now = new Date() } = {}) {
   const cfg = getGuildConfig(guild.id);
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   if (!channel?.isTextBased?.() || typeof channel.send !== 'function') throw new Error('Salon du rapport introuvable ou non textuel.');
-  const everyone = guild.roles.everyone;
-  if (channel.permissionsFor(everyone)?.has(PermissionsBitField.Flags.ViewChannel)) {
-    throw new Error('Le salon choisi est visible par @everyone : publication refusée pour préserver le mode Staff.');
+  if (!require("./staffVisibility").isStaffChannel(channel, guild, cfg)) {
+    throw new Error('Salon non vérifié comme strictement réservé au staff : publication refusée.');
   }
   const me = guild.members.me || await guild.members.fetchMe();
   if (!channel.permissionsFor(me)?.has([PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages, PermissionsBitField.Flags.EmbedLinks])) {

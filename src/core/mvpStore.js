@@ -1,24 +1,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const file = process.env.PRIME_MVP_FILE || path.join(__dirname, '../config/mvp.json');
+const file = require('./dataPaths').files['mvp.json'];
+const { readObject, atomicWrite } = require('./jsonStorage');
 function read() {
-    try {
-        return JSON.parse(fs.readFileSync(file, 'utf8'));
-    }
-    catch (e) {
-        if (e.code === 'ENOENT')
-            return {};
-        throw e;
-    }
+    return readObject(file, {});
 }
 function get(id) { return read()[id] || { config: {}, compos: {}, polls: {} }; }
 function change(id, fn) {
     const all = read();
     const guild = all[id] ||= { config: {}, compos: {}, polls: {} };
     const result = fn(guild);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file + '.tmp', JSON.stringify(all, null, 2), { mode: 0o600 });
-    fs.renameSync(file + '.tmp', file);
+    atomicWrite(file, JSON.stringify(all, null, 2));
     return result;
 }
 function vote(guild, poll, voter, candidate, now = Date.now()) {

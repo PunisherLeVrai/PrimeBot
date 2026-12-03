@@ -34,14 +34,14 @@ function home() {
         components: [
             row(button('fluid:session', 'Sessions & compositions', ButtonStyle.Primary), button('fluid:mvp', 'MVP', ButtonStyle.Primary)),
             row(button('fluid:roster', 'Effectif, pseudos & discipline'), button('fluid:setup', 'Configuration')),
-            row(button('fluid:system', 'État du bot & outils'), button('fluid:help', 'Aide'))
+            row(button('fluid:system', 'État du bot & outils'), button('fluid:control', 'Journal staff'), button('fluid:help', 'Aide'))
         ], allowedMentions: quiet
     };
 }
 async function open(i) {
     if (!authorized(i)) return reject(i);
     // Le message partagé ne contient ni effectif, ni rapport, ni configuration.
-    if (i.channel.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)) {
+    if (!require("./staffVisibility").isStaffChannel(i.channel, i.guild)) {
         return i.reply({ ...home(), flags: ephemeral });
     }
     return i.reply(home());
@@ -276,6 +276,7 @@ async function handle(i) {
     if (action === 'session' || action === 'mvp') await assistant(i, action);
     else if (action === 'roster') await require('../commands/prime').openTools(i);
     else if (action === 'setup') await require('../commands/setup').execute(i, { privateMode: true });
+    else if (action === 'control') await require('../commands/control').open(i);
     else if (action === 'system') await i.reply({ embeds: [embed('PRIME • SYSTÈME', `Latence WebSocket : **${Math.round(i.client.ws.ping)} ms**\nCommandes chargées : **${i.client.commands.size}**\n\n/health — diagnostic détaillé\n/diagnostic — vérification configuration\n/export_config — sauvegarde\n/automations_plus — automations`) ], flags: ephemeral, allowedMentions: quiet });
     else if (action === 'help') await i.reply({ embeds: [embed('PRIME • AIDE', '**Sessions** : équipe, jour, disponibilités, composition et rappels.\n**MVP** : lancement, votes actifs, historique.\n**Effectif** : annuaire, discipline, pseudos et rapports.\n**Configuration** : paramètres existants.\nLes commandes slash restent disponibles. Les assistants privés expirent ; ouvre-les à nouveau depuis PRIME.')], flags: ephemeral });
     else await i.reply({ content: 'Action inconnue.', flags: ephemeral });

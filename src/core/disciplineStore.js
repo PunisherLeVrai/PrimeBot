@@ -1,22 +1,15 @@
 // Historique disciplinaire commun au serveur ; traitement distinct par équipe.
 const fs = require("fs");
 const path = require("path");
-const FILE = path.join(__dirname, "..", "config", "discipline.json");
+const FILE = require("./dataPaths").files["discipline.json"];
+const { readObject, hasGuilds, atomicWrite } = require("./jsonStorage");
 
 function read() {
-  try {
-    const data = JSON.parse(fs.readFileSync(FILE, "utf8"));
-    return data && typeof data === "object" ? data : { guilds: {} };
-  } catch {
-    return { guilds: {} };
-  }
+  return readObject(FILE, { guilds: {} }, hasGuilds);
 }
 
 function write(data) {
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  const temporary = `${FILE}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify(data, null, 2), "utf8");
-  fs.renameSync(temporary, FILE);
+  atomicWrite(FILE, JSON.stringify(data, null, 2));
 }
 
 function ensureGuild(data, guildId) {

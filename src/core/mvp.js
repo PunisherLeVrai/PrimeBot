@@ -150,6 +150,7 @@ async function launch(i, candidates, team, duration) {
     try {
         const msg = await channel.send({ embeds: [card(p)], components: controls(p), allowedMentions: quiet, nonce: p.id, enforceNonce: true });
         store.change(i.guildId, g => { g.polls[p.id].message = msg.id; });
+        require("./primeAudit").log(i.guildId, i.user.id, "mvp.launch", p.id, { team, duration, candidates: candidates.length });
         return msg.url;
     }
     catch (e) {
@@ -257,6 +258,7 @@ async function handle(i) {
             if (voterRole && !(await i.guild.roles.fetch(voterRole)))
                 throw Error('Rôle invalide.');
             store.change(i.guildId, g => Object.assign(g.config, { enabled: enabled === 'oui', duration, voteChannel, resultChannel, voterRole }));
+            require('./primeAudit').log(i.guildId, i.user.id, 'config.mvp', i.guildId);
             await i.editReply('Configuration MVP enregistrée.');
             return true;
         }
