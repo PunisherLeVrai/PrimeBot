@@ -844,7 +844,7 @@ async function runCheckDispoForGuild(
           .catch(() => null)
       : null;
 
-  if (!reportChannel?.isTextBased?.()) {
+  if (!reportChannel?.isTextBased?.() || !require("../core/staffVisibility").isStaffChannel(reportChannel, guild)) {
     return {
       ok: false,
       reason: "invalid_report_channel",
@@ -1070,7 +1070,7 @@ async function runAvertissementForGuild(
       };
     }
 
-    if (!role.editable) {
+    if (!require("../core/mvp").safeReward(guild, role)) {
       return {
         ok: false,
         reason: "warning_role_not_editable",
@@ -1253,7 +1253,7 @@ async function runAvertissementForGuild(
           .catch(() => null)
       : null;
 
-  if (reportChannel?.isTextBased?.()) {
+  if (reportChannel?.isTextBased?.() && require("../core/staffVisibility").isStaffChannel(reportChannel, guild)) {
     const embed =
       brandedEmbed()
         .setTitle(
@@ -1453,7 +1453,7 @@ function startAutomationRunner(
           const anomalies = await inspectGuild(guild, config || {}).catch(error => [String(error.message)]);
           if (anomalies.length && config?.staffReportsChannelId) {
             const report = await guild.channels.fetch(config.staffReportsChannelId).catch(() => null);
-            if (report?.isTextBased?.()) await report.send({ content: `**PRIME — anomalies de configuration**\n${anomalies.slice(0, 35).map(x => `• ${x}`).join("\n")}`.slice(0, 1900), allowedMentions: { parse: [] } }).catch(() => {});
+            if (report?.isTextBased?.() && require("../core/staffVisibility").isStaffChannel(report, guild)) await report.send({ content: `**PRIME — anomalies de configuration**\n${anomalies.slice(0, 35).map(x => `• ${x}`).join("\n")}`.slice(0, 1900), allowedMentions: { parse: [] } }).catch(() => {});
           }
         }
 
