@@ -1,0 +1,114 @@
+// Tests autonomes du stockage et de la navigation. Les builders Discord sont simulés :
+// ce fichier ne constitue pas un test de l'API Discord ou de la sérialisation réelle.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prime-fluidity-'));
+process.env.PRIME_MVP_FILE = path.join(dir, 'mvp.json');
+class Builder {
+    constructor() { this.data = {}; this.components = []; }
+    addComponents(...values) { this.components.push(...values.flat()); return this; }
+    addOptions(...values) { this.data.options = values.flat(); return this; }
+    addFields(...values) { this.data.fields = values.flat(); return this; }
+    setCustomId(value) { this.data.custom_id = value; return this; }
+    setName(value) { this.data.name = value; return this; }
+    setLabel(value) { this.data.label = value; return this; }
+    setTitle(value) { this.data.title = value; return this; }
+    setDescription(value) { this.data.description = value; return this; }
+    setDisabled(value) { this.data.disabled = value; return this; }
+    setStyle() { return this; } setColor() { return this; } setFooter() { return this; }
+    setTimestamp() { return this; } setURL() { return this; } setPlaceholder() { return this; }
+    setChannelTypes() { return this; } setMinValues() { return this; } setMaxValues() { return this; }
+    setRequired() { return this; } setAutocomplete() { return this; } setMinValue() { return this; } setMaxValue() { return this; }
+    addStringOption(fn) { fn(new Builder()); return this; } addAttachmentOption(fn) { fn(new Builder()); return this; }
+    addRoleOption(fn) { fn(new Builder()); return this; } addBooleanOption(fn) { fn(new Builder()); return this; }
+    addIntegerOption(fn) { fn(new Builder()); return this; }
+}
+const mockDiscord = {
+    ActionRowBuilder: Builder, ButtonBuilder: Builder, StringSelectMenuBuilder: Builder, ChannelSelectMenuBuilder: Builder,
+    UserSelectMenuBuilder: Builder, RoleSelectMenuBuilder: Builder, SlashCommandBuilder: Builder, EmbedBuilder: Builder,
+    ChannelType: { GuildText: 0 }, ButtonStyle: { Primary: 1, Secondary: 2, Success: 3, Danger: 4, Link: 5 },
+    MessageFlags: { Ephemeral: 64 }, PermissionFlagsBits: { Administrator: 'admin', ViewChannel: 'view', SendMessages: 'send' }
+};
+const originalLoad = Module._load;
+Module._load = function(request, ...args) { return request === 'discord.js' ? mockDiscord : originalLoad.call(this, request, ...args); };
+const config = require('../src/core/guildConfig');
+const guildId = '123';
+const teams = Array.from({length: 27}, (_, n) => ({ id: 'team' + n, nom: 'Équipe ' + n, dispoMessageIds: [] }));
+config.getGuildConfig = () => ({ staffRoleIds: ['staff'], disponibilites: teams });
+const store = require('../src/core/mvpStore');
+const mvp = require('../src/core/mvp');
+const fluidity = require('../src/core/fluidity');
+const member = { roles: { cache: new Map([['staff', {}]]) } };
+const nonStaff = { roles: { cache: new Map() } };
+const denied = { has: () => false };
+let last, follow, events = {}, stopped = false;
+const collector = { on: (name, fn) => { events[name] = fn; }, stop: () => { stopped = true; }, get ended() { return stopped; } };
+const msg = { createMessageComponentCollector: () => collector };
+const interaction = {
+    id: '999', guildId, guild: { roles: { everyone: {} } }, user: { id: 'u' }, member, memberPermissions: denied,
+    channel: { permissionsFor: () => denied }, inGuild: () => true, isButton: () => true,
+    reply: async payload => { last = payload; }, fetchReply: async () => msg, editReply: async payload => { last = payload; },
+    customId: 'fluid:session'
+};
+function validateLayout() {
+    assert.ok(last.components.length <= 5, 'maximum 5 action rows');
+    for (const row of last.components) {
+        assert.ok(row.components.length <= 5);
+        for (const component of row.components) {
+            if (component.data.options) assert.ok(component.data.options.length <= 25);
+            if (component.data.custom_id) assert.ok(component.data.custom_id.length <= 100);
+        }
+    }
+}
+async function click(action, values = []) {
+    await events.collect({ ...interaction, customId: 'fluidSession:999:' + action, values,
+        deferUpdate: async () => {}, followUp: async payload => { follow = payload; } });
+    validateLayout();
+}
+(async () => {
+    const base = Date.now();
+    store.change(guildId, g => {
+        g.config.duration = 30; g.config.voteChannel = 'channel';
+        g.compos.team0 = { formation: '4213', ids: ['a','b',null,null,null,null,null,null,null,null,null], at: base, channelId: 'channel', messageId: 'message' };
+        g.polls.poll = { id: 'poll', team: 'team0', candidates: ['a','b','c'], votes: {}, started: base, ends: base + 60000, message: 'pollmsg' };
+    });
+    assert.equal(store.vote(guildId, 'poll', 'a', 'b', base), 'new');
+    assert.equal(store.vote(guildId, 'poll', 'a', 'c', base), 'changed');
+    assert.equal(store.results(store.get(guildId).polls.poll).counts.c, 1);
+    assert.equal(store.withdraw(guildId, 'poll', 'a', base), true);
+    assert.equal(store.withdraw(guildId, 'poll', 'a', base), false);
+    assert.throws(() => store.withdraw(guildId, 'poll', 'a', base + 60000), /terminé/);
+    assert.throws(() => store.vote(guildId, 'poll', 'a', 'a', base), /non autorisé/);
+    assert.equal(store.ranking(guildId).length, 0);
+    assert.equal(store.get('another').polls.poll, undefined);
+    assert.equal(Object.keys(mvp.formations).length, 30);
+    for (const formation of Object.values(mvp.formations)) assert.equal(new Set(formation.split(' ')).size, 11);
+    const compo = require('../src/commands/compo');
+    const first = compo.lineupFor('4213', store.get(guildId).compos.team0);
+    assert.equal(first[0], 'a'); assert.equal(first[1], 'b');
+    compo.assignPlayer(first, 0, 'b'); assert.equal(first[0], 'b'); assert.equal(first[1], 'a');
+    compo.assignPlayer(first, 2, 'b'); assert.equal(first[2], 'b'); assert.equal(first[0], null);
+    assert.equal(first.filter(Boolean).length, 2);
+    const copied = compo.lineupFor('433', store.get(guildId).compos.team0);
+    assert.equal(copied[0], 'a'); assert.equal(copied[1], 'b');
+    assert.equal(copied.length, 11);
+    await fluidity.open({ ...interaction, member: nonStaff }); assert.equal(last.flags, 64); assert.match(last.content, /staff/);
+    await fluidity.open(interaction); assert.equal(last.flags, undefined); validateLayout();
+    assert.equal(last.components[0].components[0].data.custom_id, 'fluid:session');
+    await fluidity.handle(interaction); assert.equal(last.flags, 64); validateLayout();
+    await click('teamNext'); assert.equal(last.components[0].components[0].data.options.length, 2);
+    await click('teamPrev'); await click('team', ['team0']);
+    await click('compositions'); assert.match(last.embeds[0].data.description, /2\/11/);
+    await click('copyCompo'); assert.match(last.embeds[0].data.description, /4-2-1-3/);
+    assert.equal(last.components[0].components[0].data.options.length + last.components[1].components[0].data.options.length, 30);
+    await click('compositions'); await click('mvp'); await click('poll', ['poll']);
+    assert.equal(follow.flags, 64); assert.match(follow.embeds[0].data.title, /RAPPORT STAFF/);
+    await click('newMvp'); assert.match(last.embeds[0].data.description, /2 candidat/);
+    await click('source', ['manuel']); assert.match(last.embeds[0].data.description, /0 candidat/);
+    await click('duration', ['45']); assert.match(last.embeds[0].data.description, /45 min/);
+    await click('mvp'); await click('ranking'); await click('mvp'); await click('history');
+    console.log('FLUIDITY : votes, expiration, isolation, 30 formations, accès staff et parcours de navigation simulés validés.');
+})().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { Module._load = originalLoad; fs.rmSync(dir, {recursive:true, force:true}); });
