@@ -10,9 +10,8 @@ const {
 } = require("discord.js");
 
 const {
-  exportAllConfig,
+  DEFAULT_DATA,
   getGuildConfig,
-  CONFIG_PATH,
 } = require("../core/guildConfig");
 
 function isStaff(member, config) {
@@ -53,7 +52,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName("export_config")
     .setDescription(
-      "Exporter la configuration PRIME complète."
+      "Exporter la configuration de ce serveur uniquement."
     )
     .setDefaultMemberPermissions(0n),
 
@@ -76,10 +75,13 @@ module.exports = {
         });
       }
 
-      const data = exportAllConfig();
+      const guildId = String(interaction.guildId);
+      const data = { version: DEFAULT_DATA.version, guilds: {} };
+      const current = getGuildConfig(guildId);
+      if (current) data.guilds[guildId] = current;
       const json = JSON.stringify(data, null, 2);
 
-      const filename = `prime_servers_${stamp()}.json`;
+      const filename = `prime_${guildId}_${stamp()}.json`;
 
       const attachment = new AttachmentBuilder(
         Buffer.from(json, "utf8"),
@@ -99,11 +101,10 @@ module.exports = {
       const avertissement =
         automations.avertissement || {};
 
-      return interaction.reply({
+      const response = await interaction.reply({
         content:
           `✅ Export PRIME effectué.\n` +
           `Fichier : \`${filename}\`\n` +
-          `Chemin interne : \`${CONFIG_PATH}\`\n` +
           `Serveurs exportés : **${guildCount}**\n\n` +
           `Global : **${automations.enabled ? "ON" : "OFF"}**\n` +
           `CheckDispo : **${check.enabled ? "ON" : "OFF"}** — ` +
@@ -118,7 +119,10 @@ module.exports = {
           }`,
         files: [attachment],
         flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] },
       });
+      require("../core/primeAudit").log(guildId, interaction.user.id, "config.export", guildId);
+      return response;
     } catch (error) {
       console.error("[PRIME][EXPORT_CONFIG]", error);
 

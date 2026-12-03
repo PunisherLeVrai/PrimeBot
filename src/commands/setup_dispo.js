@@ -58,29 +58,8 @@ function parseTimes(value) {
   return output.sort((a, b) => a.localeCompare(b));
 }
 
-function isStaff(member, config) {
-  if (!member) return false;
-
-  if (
-    member.permissions?.has?.(
-      PermissionFlagsBits.Administrator
-    )
-  ) {
-    return true;
-  }
-
-  const staffRoleIds =
-    Array.isArray(config?.staffRoleIds)
-      ? config.staffRoleIds
-      : [];
-
-  return staffRoleIds.some(
-    (roleId) =>
-      roleId &&
-      member.roles?.cache?.has?.(
-        String(roleId)
-      )
-  );
+function isStaff(member) {
+  return Boolean(member?.permissions?.has?.(PermissionFlagsBits.Administrator));
 }
 
 module.exports = {
@@ -184,7 +163,7 @@ module.exports = {
 
       if (!isStaff(interaction.member, config)) {
         return interaction.reply({
-          content: "⛔ Accès réservé au STAFF.",
+          content: "⛔ Configuration réservée aux administrateurs.",
           flags: MessageFlags.Ephemeral,
         });
       }
@@ -345,6 +324,7 @@ module.exports = {
         }
       );
 
+      require("../core/primeAudit").log(interaction.guildId, interaction.user.id, "config.teams", id);
       return interaction.reply({
         content:
           `✅ Système **${system.nom}** sauvegardé.\n` +

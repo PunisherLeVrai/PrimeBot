@@ -231,6 +231,8 @@ module.exports = {
         return interaction.reply("⚠️ Salon source introuvable/invalide (donne l’option `salon` ou configure /setup).");
       }
 
+      if (!sourceChannel.permissionsFor(interaction.member)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])) return interaction.reply({ content: "Salon source non autorisé.", ephemeral: true });
+
       // rôles filtre (0..3)
       const r1 = interaction.options.getRole("role_1");
       const r2 = interaction.options.getRole("role_2");
@@ -238,6 +240,8 @@ module.exports = {
       const filterRoleIds = [r1?.id, r2?.id, r3?.id].filter(Boolean);
 
       // fetch membres (pour construire la cible)
+      if (!await require("../core/staffVisibility").requireStaffChannel(interaction)) return;
+      await interaction.deferReply();
       await fetchMembers(interaction.guild);
 
       // Construire la cible
@@ -253,7 +257,7 @@ module.exports = {
 
       const targetIds = new Set(targetMembers.map((m) => m.user.id));
 
-      await interaction.reply("⏳ Analyse en cours...");
+
 
       const msg = await safeFetchMessage(sourceChannel, messageId);
       if (!msg) {
@@ -317,9 +321,9 @@ module.exports = {
             warn
         )
         .addFields(
-          { name: `🟩 ✅ Présents (${ok.length})`, value: mentionList(ok, { max: 60 }) },
-          { name: `🟥 ❌ Absents (${no.length})`, value: mentionList(no, { max: 60 }) },
-          { name: `🟦 ⏳ Sans réaction (${missing.length})`, value: mentionList(missing, { max: 60 }) }
+          { name: `🟩 ✅ Présents (${ok.length})`, value: mentionList(ok, { max: 40 }) },
+          { name: `🟥 ❌ Absents (${no.length})`, value: mentionList(no, { max: 40 }) },
+          { name: `🟦 ⏳ Sans réaction (${missing.length})`, value: mentionList(missing, { max: 40 }) }
         )
         .setFooter({ text: "PRIME" });
 
@@ -340,13 +344,13 @@ module.exports = {
         let salonSent = false;
         if (rappelMode === "salon" || rappelMode === "les2") {
           const mention = mentionList(missing, { max: 80, empty: "—" });
-          await sourceChannel
+          if (!sourceChannel.permissionsFor(interaction.member)?.has(PermissionFlagsBits.SendMessages)) return interaction.editReply("Salon de rappel non autorisé.");
+          salonSent = await sourceChannel
             .send({
               content: `${mention}\n\n${baseText}`,
               allowedMentions: { users: missing.slice(0, 100), roles: [], repliedUser: false },
             })
-            .catch(() => {});
-          salonSent = true;
+            .then(() => true).catch(() => false);
         }
 
         // MP
@@ -373,7 +377,8 @@ module.exports = {
       return interaction.editReply({ content: "✅ Terminé.", embeds: [embed] });
     } catch {
       try {
-        if (interaction.replied) await interaction.followUp("⚠️ Erreur inconnue.");
+        if (interaction.deferred) await interaction.editReply("⚠️ Erreur inconnue.");
+        else if (interaction.replied) await interaction.followUp("⚠️ Erreur inconnue.");
         else await interaction.reply("⚠️ Erreur inconnue.");
       } catch {}
     }

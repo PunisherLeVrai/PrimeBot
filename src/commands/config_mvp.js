@@ -39,6 +39,7 @@ module.exports = {
       return guild.config;
     });
 
+    require("../core/primeAudit").log(interaction.guildId, interaction.user.id, "config.mvp", interaction.guildId);
     await interaction.reply({
       content: `Configuration MVP : ${config.enabled === false ? "désactivé" : "actif"} · ${config.duration || 30} min`,
       flags: MessageFlags.Ephemeral,

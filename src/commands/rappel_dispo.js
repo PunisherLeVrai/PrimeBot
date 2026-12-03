@@ -296,12 +296,15 @@ module.exports = {
         return interaction.reply("⚠️ Le salon Dispo/Check Dispo doit être un salon texte.");
       }
 
+      if (!channel.permissionsFor(interaction.member)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])) return interaction.reply({ content: "Salon source non autorisé.", ephemeral: true });
+      if (!await require("../core/staffVisibility").requireStaffChannel(interaction)) return;
+      await interaction.deferReply();
       // fetch membres
       await fetchMembers(interaction.guild);
 
       const playerRoleIds = Array.isArray(cfg?.playerRoleIds) ? cfg.playerRoleIds : [];
       if (!playerRoleIds.length) {
-        return interaction.reply("⚠️ Aucun rôle Joueur configuré dans /setup.");
+        return interaction.editReply("⚠️ Aucun rôle Joueur configuré dans /setup.");
       }
 
       // joueurs
@@ -311,7 +314,7 @@ module.exports = {
 
       const playerIds = new Set(players.map((m) => m.user.id));
 
-      await interaction.reply("⏳ Analyse en cours...");
+
 
       const msg = await safeFetchMessage(channel, mid);
       if (!msg) {
@@ -368,7 +371,7 @@ module.exports = {
         else if (cfg.staffReportsChannelId) outChannel = await interaction.guild.channels.fetch(cfg.staffReportsChannelId).catch(() => null);
         else if (cfg.disposChannelId) outChannel = await interaction.guild.channels.fetch(cfg.disposChannelId).catch(() => null);
 
-        if (!outChannel || !outChannel.isTextBased?.()) {
+        if (!outChannel || !outChannel.isTextBased?.() || !outChannel.permissionsFor(interaction.member)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
           return interaction.editReply("⚠️ Salon de rappel introuvable/invalide. Mets l’option `salon` ou configure Staff/Dispos.");
         }
       }
@@ -377,14 +380,13 @@ module.exports = {
       let salonSent = false;
       if (outChannel) {
         const mention = mentionList(missing, { max: 80, empty: "—" });
-        await outChannel
+        salonSent = await outChannel
           .send({
             content: `${mention}\n\n${baseText}`,
             // IMPORTANT: on limite les mentions au strict nécessaire
             allowedMentions: { users: missing.slice(0, 100), roles: [], repliedUser: false },
           })
-          .catch(() => {});
-        salonSent = true;
+          .then(() => true).catch(() => false);
       }
 
       // 2) En MP
@@ -420,11 +422,13 @@ module.exports = {
         )
         .setFooter({ text: "PRIME" });
 
-      return interaction.editReply({ content: "✅ Rappel envoyé.", embeds: [embed] });
+      require("../core/primeAudit").log(interaction.guildId, interaction.user.id, "reminder.live", systemId || "principal", { salonSent, dmOk, dmFail });
+      return interaction.editReply({ content: salonSent || dmOk ? "✅ Rappel envoyé." : "⚠️ Aucun rappel envoyé.", embeds: [embed] });
 
     } catch {
       try {
-        if (interaction.replied) await interaction.followUp("⚠️ Erreur inconnue.");
+        if (interaction.deferred) await interaction.editReply("⚠️ Erreur inconnue.");
+        else if (interaction.replied) await interaction.followUp("⚠️ Erreur inconnue.");
         else await interaction.reply("⚠️ Erreur inconnue.");
       } catch {}
     }

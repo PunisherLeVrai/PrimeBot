@@ -280,6 +280,7 @@ async function editSession(i, options) {
                             store.change(i.guildId, g => {
                                 g.compos[team] = { formation, ids: [...ids], at: Date.now(), channelId: channel.id, messageId: published.id, roleId: effectiveRole };
                             });
+                            require("../core/primeAudit").log(i.guildId, c.user.id, existing ? "compo.edit" : "compo.publish", team, { count: selected.length });
                             const failures = [];
                             for (const emoji of ['✅', '❌', '🎽']) {
                                 try { await published.react(emoji); } catch (e) { failures.push('Réaction ' + emoji); console.error('[COMPO]', e); }

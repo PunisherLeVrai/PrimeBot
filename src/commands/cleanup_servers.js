@@ -121,6 +121,10 @@ module.exports = {
         });
       }
 
+      if (!require("../core/controlAccess").isOperator(interaction.user.id)) {
+        return interaction.reply({ content: "Nettoyage global réservé à l’exploitant du bot (PRIME_OPERATOR_IDS).", flags: MessageFlags.Ephemeral });
+      }
+
       const mode =
         interaction.options.getString("mode", true);
 
@@ -279,6 +283,11 @@ module.exports = {
       // 7. Mode CLEAN
       // --------------------------------------------------
 
+      if (client.shard || client.guilds.cache.some(guild => !guild.available)) {
+        return interaction.editReply({ content: "Nettoyage refusé : visibilité des serveurs incomplète. Utilise une instance unique, avec tous les serveurs disponibles." });
+      }
+      require("../core/backupService").createBackup({ reason: "before-cleanup" });
+      require("../core/primeAudit").log(interaction.guildId, interaction.user.id, "servers.cleanup", "global", { count: allOrphanIds.length });
       let configRemoved = 0;
       let pseudoRemoved = 0;
 

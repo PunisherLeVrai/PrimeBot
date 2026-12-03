@@ -30,7 +30,6 @@ module.exports = {
         p.events.slice(-8).map(e => `${e.at.slice(0,10)} : A${e.from} → A${e.to} (${e.source || "staff"})`).join("\n"),
         flags: MessageFlags.Ephemeral });
       const member = await interaction.guild.members.fetch(user.id);
-      const cfg = getGuildConfig(interaction.guildId);
       const ids = [...new Set(teams(interaction.guildId).flatMap(t =>
         t.automations?.avertissement?.roleIds || []))].filter(Boolean);
       const currentLevel = Math.max(
@@ -38,13 +37,18 @@ module.exports = {
         ...ids.map((id, index) => member.roles.cache.has(id) ? (index % 3) + 1 : 0)
       );
       const target = action === "reset" ? 0 : Math.max(0, currentLevel - 1);
-      for (const id of ids) if (member.roles.cache.has(id)) await member.roles.remove(id);
+
       const role = teams(interaction.guildId)
         .map(t => t.automations?.avertissement?.roleIds?.[target - 1])
         .find(Boolean);
       if (target && !role) throw new Error("Rôle avertissement cible non configuré");
-      if (target && role) await member.roles.add(role);
+      if (ids.some(id => !require("../core/mvp").safeReward(interaction.guild, interaction.guild.roles.cache.get(id)))) throw new Error("Rôle avertissement non sécurisé.");
+      const roles = new Set(member.roles.cache.keys());
+      for (const id of ids) roles.delete(id);
+      if (target && role) roles.add(role);
+      await member.roles.set([...roles], `PRIME : discipline modifiée par ${interaction.user.id}`);
       store.recordWarning(interaction.guildId, user.id, target, {source:"staff", actor:interaction.user.id});
+      require("../core/primeAudit").log(interaction.guildId, interaction.user.id, action === "reset" ? "warning.reset" : "warning.lower", user.id, { from: currentLevel, to: target });
       return interaction.reply({ content: `${user} : niveau A${target} enregistré.`, flags: MessageFlags.Ephemeral });
     } catch (error) {
       console.error("[PRIME][AVERTISSEMENTS]", error);

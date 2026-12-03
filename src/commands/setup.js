@@ -55,27 +55,9 @@ const PRESET_TIMES = Array.from(
 const SESSIONS = new Map();
 let LISTENER_READY = false;
 
-function isStaff(member, config) {
-  if (!member) return false;
-
-  if (
-    member.permissions?.has?.(
-      PermissionFlagsBits.Administrator
-    )
-  ) {
-    return true;
-  }
-
-  return (
-    Array.isArray(config?.staffRoleIds)
-      ? config.staffRoleIds
-      : []
-  ).some(
-    (id) =>
-      member.roles?.cache?.has?.(
-        String(id)
-      )
-  );
+// Les paramètres de sécurité et les rôles staff sont administrables uniquement par un administrateur.
+function isStaff(member) {
+  return Boolean(member?.permissions?.has?.(PermissionFlagsBits.Administrator));
 }
 
 function uniqIds(input, max = 25) {
@@ -585,7 +567,7 @@ module.exports.execute =
     ) {
       return interaction.reply({
         content:
-          "⛔ Accès réservé au STAFF.",
+          "⛔ Configuration réservée aux administrateurs.",
         flags:
           MessageFlags.Ephemeral,
       });
@@ -593,7 +575,7 @@ module.exports.execute =
 
     // Le setup est visible pour la formation dans un salon réservé au staff.
     const privateMode = clientOrOptions?.privateMode === true;
-    const privateStaffChannel = privateMode || !interaction.channel.permissionsFor(interaction.guild.roles.everyone)?.has(PermissionsBitField.Flags.ViewChannel);
+    const privateStaffChannel = privateMode || require("../core/staffVisibility").isStaffChannel(interaction.channel, interaction.guild);
     if (!privateStaffChannel) {
       return interaction.reply({ content: "Utilise /setup dans un salon privé réservé au staff pour partager la formation en sécurité.", flags: MessageFlags.Ephemeral });
     }
@@ -1417,6 +1399,10 @@ module.exports.execute =
             });
           }
 
+          if (draft.staffRoleIds.includes(interaction.guildId)) {
+            return i.reply({ content: "Le rôle @everyone ne peut pas être un rôle staff.", flags: MessageFlags.Ephemeral });
+          }
+          require("../core/backupService").createBackup({ reason: "before-setup" });
           upsertGuildConfig(
             interaction.guildId,
             {
@@ -1497,6 +1483,7 @@ module.exports.execute =
             }
           );
 
+          require("../core/primeAudit").log(interaction.guildId, i.user.id, "config.save", interaction.guildId);
           dirty = false;
 
           await i.reply({

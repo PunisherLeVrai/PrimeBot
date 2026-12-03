@@ -13,7 +13,7 @@ module.exports = {
     .addIntegerOption(option => option.setName("minutes").setDescription("Minutes avant le dernier check (5 à 180)").setMinValue(5).setMaxValue(180)),
 
   async execute(interaction) {
-    if (!authorized(interaction)) return reject(interaction);
+    if (!interaction.inGuild() || !interaction.memberPermissions?.has("Administrator")) return interaction.reply({ content: "Administrateur requis.", flags: MessageFlags.Ephemeral });
     const cfg = getGuildConfig(interaction.guildId);
     const id = interaction.options.getString("equipe").trim().toLowerCase();
     const index = (cfg?.disponibilites || []).findIndex(item => item.id === id);
@@ -24,6 +24,7 @@ module.exports = {
       minutesBefore: interaction.options.getInteger("minutes") || 30,
     };
     upsertGuildConfig(interaction.guildId, { disponibilites: values });
+    require("../core/primeAudit").log(interaction.guildId, interaction.user.id, "config.automation", id);
     return interaction.reply({ content: `Équipe ${id} : dernier rappel ${values[index].automations.derniereChance.enabled ? "activé" : "désactivé"} (${values[index].automations.derniereChance.minutesBefore} min).`, flags: MessageFlags.Ephemeral });
   },
 };

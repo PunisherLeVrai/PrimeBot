@@ -324,7 +324,7 @@ module.exports = {
             const member = await interaction.guild.members.fetch(player.id);
             const bot = interaction.guild.members.me || await interaction.guild.members.fetchMe();
             const touched = [...new Set([...roleIds, ...(targetRole ? [targetRole] : [])])];
-            if (!bot.permissions.has("ManageRoles") || touched.some(id => !interaction.guild.roles.cache.get(id)?.editable)) {
+            if (!bot.permissions.has("ManageRoles") || touched.some(id => !require("../core/mvp").safeReward(interaction.guild, interaction.guild.roles.cache.get(id)))) {
               return decision.editReply({ content: "Permissions ou hiérarchie des rôles insuffisantes. Aucune modification.", components: [] });
             }
             const roles = new Set(member.roles.cache.keys());

@@ -233,12 +233,16 @@ module.exports = {
         return interaction.reply("⚠️ Le salon Dispo/Check Dispo doit être un salon texte.");
       }
 
+      if (!channel.permissionsFor(interaction.member)?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory])) return interaction.reply({ content: "Salon source non autorisé.", ephemeral: true });
+
       // ✅ fetch membres (nécessaire pour calculer "sans réaction" côté rôles joueurs)
+      if (!await require("../core/staffVisibility").requireStaffChannel(interaction)) return;
+      await interaction.deferReply();
       await fetchMembers(interaction.guild);
 
       const playerRoleIds = Array.isArray(cfg?.playerRoleIds) ? cfg.playerRoleIds : [];
       if (!playerRoleIds.length) {
-        return interaction.reply("⚠️ Aucun rôle Joueur configuré dans /setup (requis pour 'Sans réaction').");
+        return interaction.editReply("⚠️ Aucun rôle Joueur configuré dans /setup (requis pour 'Sans réaction').");
       }
 
       // ✅ uniquement pour "Sans réaction"
@@ -251,7 +255,7 @@ module.exports = {
       const dayLabel = DAYS[dayIndex];
       const mid = messageIds[dayIndex];
 
-      await interaction.reply("⏳ Analyse en cours...");
+
 
       if (!mid) {
         const embed = brandedEmbed()
@@ -327,16 +331,17 @@ module.exports = {
           warn
         )
         .addFields(
-          { name: `🟩 ✅ Présents (tous) (${okAll.length})`, value: mentionList(okAll, { max: 60 }) },
-          { name: `🟥 ❌ Absents (tous) (${noAll.length})`, value: mentionList(noAll, { max: 60 }) },
-          { name: `🟦 ⏳ Sans réaction (Joueurs) (${missingPlayers.length})`, value: mentionList(missingPlayers, { max: 60 }) }
+          { name: `🟩 ✅ Présents (tous) (${okAll.length})`, value: mentionList(okAll, { max: 40 }) },
+          { name: `🟥 ❌ Absents (tous) (${noAll.length})`, value: mentionList(noAll, { max: 40 }) },
+          { name: `🟦 ⏳ Sans réaction (Joueurs) (${missingPlayers.length})`, value: mentionList(missingPlayers, { max: 40 }) }
         )
         .setFooter({ text: "PRIME" });
 
       return interaction.editReply({ content: "✅ Terminé.", embeds: [embed] });
     } catch {
       try {
-        if (interaction.replied) await interaction.followUp("⚠️ Erreur inconnue.");
+        if (interaction.deferred) await interaction.editReply("⚠️ Erreur inconnue.");
+        else if (interaction.replied) await interaction.followUp("⚠️ Erreur inconnue.");
         else await interaction.reply("⚠️ Erreur inconnue.");
       } catch {}
     }
