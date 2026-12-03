@@ -48,8 +48,8 @@ let last, follow, events = {}, stopped = false;
 const collector = { on: (name, fn) => { events[name] = fn; }, stop: () => { stopped = true; }, get ended() { return stopped; } };
 const msg = { createMessageComponentCollector: () => collector };
 const interaction = {
-    id: '999', guildId, guild: { roles: { everyone: {} } }, user: { id: 'u' }, member, memberPermissions: denied,
-    channel: { permissionsFor: () => denied }, inGuild: () => true, isButton: () => true,
+    id: '999', guildId, guild: { id: guildId, roles: { everyone: { id: guildId }, cache: new Map([[guildId, { id: guildId }]]) } }, user: { id: 'u' }, member, memberPermissions: denied,
+    channel: { permissionsFor: () => denied, permissionOverwrites: { cache: new Map() } }, inGuild: () => true, isButton: () => true,
     reply: async payload => { last = payload; }, fetchReply: async () => msg, editReply: async payload => { last = payload; },
     customId: 'fluid:session'
 };
@@ -96,6 +96,7 @@ async function click(action, values = []) {
     assert.equal(copied[0], 'a'); assert.equal(copied[1], 'b');
     assert.equal(copied.length, 11);
     await fluidity.open({ ...interaction, member: nonStaff }); assert.equal(last.flags, 64); assert.match(last.content, /staff/);
+    await fluidity.open({ ...interaction, channel: { permissionsFor: () => denied } }); assert.equal(last.flags, 64);
     await fluidity.open(interaction); assert.equal(last.flags, undefined); validateLayout();
     assert.equal(last.components[0].components[0].data.custom_id, 'fluid:session');
     await fluidity.handle(interaction); assert.equal(last.flags, 64); validateLayout();
