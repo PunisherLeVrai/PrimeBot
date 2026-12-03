@@ -20,6 +20,12 @@ const { startAutomationRunner } = require("./automations/runner");
 const { startWeeklyRoster } = require("./core/weeklyRoster");
 const { ensureGlobalSetupListener } = require("./commands/setup");
 
+// Empêcher un démarrage sur un volume vide après une migration mal préparée.
+if (process.env.PRIME_DATA_DIR && !fs.existsSync(require("./core/dataPaths").files["servers.json"])) {
+  console.error("[PRIME] PRIME_DATA_DIR ne contient pas servers.json. Copie les données existantes sur le volume avant le démarrage.");
+  process.exit(1);
+}
+
 const TOKEN = process.env.TOKEN;
 
 if (!TOKEN) {
@@ -84,6 +90,8 @@ client.once(Events.ClientReady, () => {
   } catch (error) {
     console.error("[PRIME][SETUP] Installation du listener impossible.", error);
   }
+
+  try { require("./core/backupService").startBackups(); } catch (error) { console.error("[PRIME][BACKUP_START]", error); }
 
   try {
     require("./core/mvp").start(client);
