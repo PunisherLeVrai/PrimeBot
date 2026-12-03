@@ -1,6 +1,6 @@
 {
   "name": "primebot",
-  "version": "3.0.0",
+  "version": "3.4.0",
   "description": "PrimeBot — Bot Discord de gestion Club Pro",
   "main": "src/index.js",
   "type": "commonjs",
@@ -9,7 +9,9 @@
     "deploy": "node deploy-commands.js",
     "nuke": "node deploy-nuke.js",
     "check": "node --check src/index.js && node --check src/core/guildConfig.js && node --check src/commands/setup.js && node --check src/commands/export_config.js && node --check src/automations/runner.js",
-    "validate": "node scripts/validate.js"
+    "validate": "node scripts/validate.js",
+    "test": "node tests/stability.js && node tests/fluidity.js && node tests/control.js",
+    "backup": "node scripts/backup.js"
   },
   "dependencies": {
     "discord.js": "^14.14.1",
