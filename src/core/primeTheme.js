@@ -3,7 +3,7 @@
 // et la hiérarchie du contenu sont les éléments réellement contrôlables.
 const { EmbedBuilder } = require('discord.js');
 const COLORS = Object.freeze({ gold: 0xD5AE55, blue: 0x315EAE, red: 0xC54E58, green: 0x36A886, dark: 0x151923 });
-const FOOTER = 'PRIME ESPORT  •  PRIMEBOT 3.0';
+const FOOTER = 'PRIME ESPORT  •  PRIMEBOT';
 function brandedEmbed() {
   return new EmbedBuilder().setColor(COLORS.gold).setFooter({ text: FOOTER });
 }

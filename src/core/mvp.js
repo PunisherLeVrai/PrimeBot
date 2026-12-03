@@ -85,7 +85,7 @@ function card(p) {
             scores.length ? '**Félicitations à vous !**' : 'Aucun vote enregistré.'
         ].join('\n'));
     }
-    const description = `Vote anonyme et modifiable jusqu’à la clôture · Clôture <t:${Math.floor(p.ends / 1000)}:R>\n${p.candidates.length} candidats · ${Object.keys(p.votes).length} votes`;
+    const description = `Vote anonyme et modifiable jusqu’à la clôture · Clôture <t:${Math.floor(p.ends / 1000)}:R>\n${p.candidates.length} candidats · résultats à la clôture`;
     return embed('MVP • PLAYER OF THE NIGHT', description + '\n\n' + p.candidates.map(id => `<@${id}>`).join('\n'));
 }
 // Le rapport ne révèle jamais l'association votant / candidat.
@@ -106,18 +106,29 @@ function liveReport(p) {
         `**Candidats :** ${p.candidates.length}`,
         ...(!p.voterRole ? [`**Participation :** ${total}/${p.candidates.length}`] : []),
         '', '**Classement provisoire**', ...lines,
-        '', 'Les joueurs peuvent modifier leur vote jusqu’à l’échéance.'
+        '', expired ? 'Résultat définitif.' : 'Les joueurs peuvent modifier leur vote jusqu’à l’échéance.'
     ].join('\n')).setTimestamp();
+}
+function reportControls(p) {
+    return [new ActionRowBuilder().addComponents(new ButtonBuilder()
+        .setCustomId(`mvp3:refreshReport:${p.id}`).setLabel('Actualiser le rapport')
+        .setStyle(ButtonStyle.Primary))];
+}
+function canVote(i, p) {
+    if (!p.voterRole) return p.candidates.includes(i.user.id);
+    return i.member?.roles?.cache?.has(p.voterRole) || (Array.isArray(i.member?.roles) && i.member.roles.includes(p.voterRole));
 }
 function controls(p, guild) {
     if (p.closed)
         return [];
     return [
-        new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`mvp3:vote:${p.id}`).setPlaceholder('Choisir ton MVP').addOptions(p.candidates.map(id => ({ label: p.names[id].slice(0, 100), value: id })))),
+        new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`mvp3:vote:${p.id}`).setPlaceholder('Choisir ton MVP').addOptions(p.candidates.map(id => ({ label: String(p.names?.[id] || id).slice(0, 100), value: id })))),
         new ActionRowBuilder().addComponents(new ButtonBuilder()
             .setCustomId(`mvp3:report:${p.id}`)
             .setLabel('Rapport MVP • Staff')
-            .setStyle(ButtonStyle.Secondary))
+            .setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(`mvp3:myVote:${p.id}`).setLabel('Mon vote').setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(`mvp3:withdraw:${p.id}`).setLabel('Annuler mon vote').setStyle(ButtonStyle.Secondary))
     ];
 }
 async function launch(i, candidates, team, duration) {
@@ -132,12 +143,12 @@ async function launch(i, candidates, team, duration) {
     if (candidates.length < 2 || candidates.length > 25)
         throw Error('Il faut entre 2 et 25 candidats humains.');
     const channel = await i.guild.channels.fetch(cfg.voteChannel || i.channelId);
-    if (!channel?.isTextBased() || typeof channel.send !== 'function')
+    if (!channel?.isTextBased() || typeof channel.send !== 'function' || !channel.permissionsFor(i.member)?.has('ViewChannel') || !channel.permissionsFor(i.member)?.has('SendMessages'))
         throw Error('Salon de vote invalide.');
-    const p = { id: i.id, team, candidates, names: Object.fromEntries(candidates.map(id => [id, i.guild.members.cache.get(id).displayName])), votes: {}, started: Date.now(), ends: Date.now() + duration * 60000, channel: channel.id, voterRole: cfg.voterRole || null, resultChannel: cfg.resultChannel || null, rewardRole: cfg.rewardRole || null };
+    const p = { id: i.id, team, candidates, names: Object.fromEntries(candidates.map(id => [id, i.guild.members.cache.get(id)?.displayName || id])), votes: {}, started: Date.now(), ends: Date.now() + duration * 60000, channel: channel.id, voterRole: cfg.voterRole || null, resultChannel: cfg.resultChannel || null, rewardRole: cfg.rewardRole || null };
     store.change(i.guildId, g => { g.polls[p.id] = p; });
     try {
-        const msg = await channel.send({ embeds: [card(p)], components: controls(p), allowedMentions: quiet });
+        const msg = await channel.send({ embeds: [card(p)], components: controls(p), allowedMentions: quiet, nonce: p.id, enforceNonce: true });
         store.change(i.guildId, g => { g.polls[p.id].message = msg.id; });
         return msg.url;
     }
@@ -187,6 +198,7 @@ async function handle(i) {
         if (action === 'launch') {
             if (!authorized(i)) throw Error('Accès réservé au staff.');
             const team = teamId(i.guildId);
+            if (!store.get(i.guildId).config.voteChannel) throw Error('Configure un salon de votes avant de lancer un MVP depuis PRIME.');
             const compo = store.get(i.guildId).compos[team];
             if (!compo) throw Error('Aucune composition enregistrée pour cette équipe.');
             const response = await i.reply({
@@ -256,16 +268,34 @@ async function handle(i) {
             return true;
         }
         const p = store.get(i.guildId).polls[id];
-        if (!p || p.message !== i.message.id)
-            throw Error('Scrutin introuvable.');
+        if (!p) throw Error('Scrutin introuvable.');
+        // Le rapport privé peut être rafraîchi depuis un autre message que le sondage.
+        if (action === 'refreshReport') {
+            if (!authorized(i)) throw Error('Rapport réservé au staff.');
+            await i.update({ embeds: [liveReport(p)], components: reportControls(p), allowedMentions: quiet });
+            return true;
+        }
+        if (!i.message || p.message !== i.message.id) throw Error('Scrutin introuvable.');
         if (action === 'report') {
             if (!authorized(i))
                 throw Error('Rapport réservé au staff.');
             await i.reply({
                 embeds: [liveReport(p)],
+                components: reportControls(p),
                 allowedMentions: quiet,
                 flags: MessageFlags.Ephemeral
             });
+            return true;
+        }
+        if (action === 'myVote' || action === 'withdraw') {
+            if (!canVote(i, p) && !Object.hasOwn(p.votes, i.user.id)) throw Error('Tu ne fais pas partie des votants autorisés.');
+            if (action === 'myVote') {
+                const candidate = p.votes[i.user.id];
+                await i.reply({ content: candidate ? `Ton choix actuel : <@${candidate}>.` : 'Tu n’as pas encore voté.', flags: MessageFlags.Ephemeral, allowedMentions: quiet });
+            } else {
+                const removed = store.withdraw(i.guildId, id, i.user.id);
+                await i.reply({ content: removed ? 'Vote retiré. Tu peux voter de nouveau jusqu’à la clôture.' : 'Aucun vote à retirer.', flags: MessageFlags.Ephemeral });
+            }
             return true;
         }
         if (action === 'close') {
@@ -277,7 +307,7 @@ async function handle(i) {
             await i.editReply('Scrutin clôturé.');
         }
         else if (action === 'vote') {
-            if (p.voterRole ? !i.member.roles.cache.has(p.voterRole) : !p.candidates.includes(i.user.id))
+            if (!canVote(i, p))
                 throw Error('Tu ne fais pas partie des votants autorisés.');
             const status = store.vote(i.guildId, id, i.user.id, i.values[0]);
             const content = status === 'changed' ? 'Vote modifié anonymement.' : status === 'unchanged' ? 'Ton choix est inchangé.' : 'Vote enregistré anonymement.';
@@ -316,4 +346,4 @@ function start(client) {
     run();
     setInterval(run, 15000).unref();
 }
-module.exports = { safeReward, formations, teamId, ids, members, launch, handle, start, card, quiet };
+module.exports = { safeReward, formations, teamId, ids, members, launch, handle, start, card, quiet, liveReport, reportControls };

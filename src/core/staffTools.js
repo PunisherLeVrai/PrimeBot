@@ -1,10 +1,11 @@
 const { PermissionFlagsBits, MessageFlags } = require("discord.js");
 const { getGuildConfig } = require("./guildConfig");
 function authorized(interaction) {
+  if (!interaction.inGuild()) return false;
   const cfg = getGuildConfig(interaction.guildId);
   const roles = cfg?.staffRoleIds || [];
   return interaction.inGuild() && (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
-    roles.some(id => interaction.member.roles.cache.has(id)));
+    roles.some(id => interaction.member?.roles?.cache?.has(id) || (Array.isArray(interaction.member?.roles) && interaction.member.roles.includes(id))));
 }
 async function reject(interaction) {
   return interaction.reply({ content: "Accès réservé au staff.", flags: MessageFlags.Ephemeral });

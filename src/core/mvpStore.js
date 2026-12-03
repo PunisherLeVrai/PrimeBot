@@ -33,6 +33,16 @@ function vote(guild, poll, voter, candidate, now = Date.now()) {
         return previous ? (previous === candidate ? 'unchanged' : 'changed') : 'new';
     });
 }
+// Retirer uniquement son propre vote, avant l'échéance, sans toucher aux autres.
+function withdraw(guild, poll, voter, now = Date.now()) {
+    return change(guild, g => {
+        const p = g.polls[poll];
+        if (!p || p.closed || now >= p.ends) throw Error('Vote terminé.');
+        const existed = Object.hasOwn(p.votes, voter);
+        delete p.votes[voter];
+        return existed;
+    });
+}
 function results(p) {
     const counts = Object.fromEntries(p.candidates.map(id => [id, 0]));
     for (const id of Object.values(p.votes))
@@ -50,4 +60,4 @@ function ranking(guild, since = 0, team = null) {
         }
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
 }
-module.exports = { get, change, vote, results, ranking };
+module.exports = { get, change, vote, withdraw, results, ranking };

@@ -6,14 +6,14 @@ const { getPlayer } = require("./disciplineStore");
 const { teams } = require("./staffTools");
 
 async function snapshot(guild) {
-  await fetchMembers(guild);
-  const cfg = getGuildConfig(guild.id);
+  const collection = await fetchMembers(guild);
+  const cfg = getGuildConfig(guild.id) || {};
   const teamConfigs = teams(guild.id);
   const roleIds = [...new Set([
     ...(cfg.playerRoleIds || []),
     ...teamConfigs.flatMap((t) => t.playerRoleIds || []),
   ].filter(Boolean).map(String))];
-  const members = [...guild.members.cache.values()].filter((member) =>
+  const members = [...collection.values()].filter((member) =>
     !member.user.bot && roleIds.some((id) => member.roles.cache.has(id))
   );
   const players = members.map((member) => ({
