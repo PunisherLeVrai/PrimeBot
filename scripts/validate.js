@@ -7,7 +7,7 @@ function files(dir) { return fs.readdirSync(dir, { withFileTypes: true }).flatMa
   const full = path.join(dir, e.name);
   return e.isDirectory() ? files(full) : e.name.endsWith('.js') ? [full] : [];
 }); }
-const js = [...files(path.join(root, 'src')), path.join(root, 'deploy-commands.js'), path.join(root, 'deploy-nuke.js')];
+const js = [...files(path.join(root, 'src')), ...files(path.join(root, 'scripts')), ...files(path.join(root, 'tests')), path.join(root, 'deploy-commands.js'), path.join(root, 'deploy-nuke.js')];
 let failed = 0;
 for (const file of js) {
   const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
