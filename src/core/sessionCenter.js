@@ -1,7 +1,8 @@
 // SESSION 3.5 — état persistant, isolé par serveur, équipe et date de Paris.
 // Extension du stockage MVP existant : les sauvegardes CONTROL couvrent ces données.
 const store = require('./mvpStore');
-const { systems, DAYS } = require('./primeReminder');
+const { systems } = require('./primeReminder');
+const { teams } = require('./staffTools');
 const { liveStatus } = require('./primeLive');
 const { fetchReactionUsers } = require('./reactionService');
 const { PermissionFlagsBits } = require('discord.js');
@@ -30,7 +31,7 @@ function resolveTeam(guildId, value) {
     const list = systems(guildId);
     const system = value ? list.find(t => String(t.id) === String(value)) : list[0];
     if (!system) throw Error('Équipe introuvable.');
-    return { system, key: String(system.id) === 'default' ? 'principal' : String(system.id) };
+    return { system, key: String(system.id) === 'default' && !teams(guildId).length ? 'principal' : String(system.id) };
 }
 function state(guildId) {
     return store.get(guildId).session35 || { config: {}, sessions: {}, declarations: {} };
@@ -42,6 +43,38 @@ function change(guildId, fn) {
     });
 }
 const keyOf = (team, date) => date + '|' + team;
+const draftKey = (team, userId) => 'draft:' + team + ':' + userId;
+function getDraft(guildId, team, userId) {
+    return state(guildId).drafts?.[draftKey(team, userId)] || null;
+}
+function saveDraft(guildId, team, userId, draft) {
+    return change(guildId, d => {
+        const drafts = d.drafts ||= {};
+        const now = Date.now();
+        // Un brouillon par membre et équipe, conservé sept jours sans activité.
+        for (const [k,v] of Object.entries(drafts)) if (now - v.at > 7 * 86400000) delete drafts[k];
+        drafts[draftKey(team, userId)] = { ...draft, at: now };
+    });
+}
+function clearDraft(guildId, team, userId) {
+    return change(guildId, d => { if (d.drafts) delete d.drafts[draftKey(team,userId)]; });
+}
+function history(guildId, team) {
+    return state(guildId).compoHistory?.['team:' + team] || [];
+}
+// À appeler dans la même transaction synchrone que la publication de la compo.
+function archiveComposition(guild, team, previous, current, actor) {
+    const d = guild.session35 ||= { config: {}, sessions: {}, declarations: {} };
+    const h = d.compoHistory ||= {};
+    const list = h['team:' + team] ||= [];
+    function add(c, by) {
+        if (!c?.messageId || list.some(x => x.messageId === c.messageId && x.at === c.at)) return;
+        list.unshift({ formation: c.formation, ids: [...c.ids], at: c.at, channelId: c.channelId, messageId: c.messageId, actor: by || null });
+    }
+    add(previous, null);
+    add(current, actor);
+    h['team:' + team] = list.slice(0,100);
+}
 function config(guildId, team) {
     const saved = state(guildId).config['team:' + team] || {};
     return { voiceChannel: null, meeting: '20:45', confirm: '19:45', end: '23:00', auto: false, ...saved };
@@ -52,6 +85,7 @@ function configure(guildId, team, values) {
         const key = 'team:' + team;
         d.config[key] = { ...config(guildId, team), ...values };
         if (d.config[key].auto && !d.config[key].voiceChannel) throw Error('Configure un salon vocal.');
+        if (d.config[key].end < d.config[key].meeting) throw Error('La fin doit être après le rendez-vous (même journée).');
         return d.config[key];
     });
 }
@@ -110,11 +144,12 @@ async function voiceSnapshot(guild, team, date, member, now = Date.now()) {
     }
     return result;
 }
-function saveVoice(guildId, team, date, snapshot) {
+function saveVoice(guildId, team, date, snapshot, scheduled = false) {
     return change(guildId, d => {
         const record = d.sessions[keyOf(team, date)];
         if (!record || record.closedAt) throw Error('Session non ouverte ou terminée.');
-        record.voice = snapshot;
+        if (scheduled && !record.voiceScheduled) record.voiceScheduled = snapshot;
+        if (!record.voice || snapshot.at >= record.voice.at) record.voice = snapshot;
         return record;
     });
 }
@@ -208,11 +243,13 @@ function start(client) {
                 try {
                     const data = state(guild.id);
                     for (const record of Object.values(data.sessions)) {
-                        if (record.closedAt || record.date !== now.date || record.voice) continue;
+                        if (record.closedAt || record.date !== now.date || record.voiceScheduled) continue;
                         const cfg = config(guild.id, record.team);
                         if (!cfg.auto || now.time < cfg.meeting || now.time > cfg.end) continue;
-                        const snap = await voiceSnapshot(guild, record.team, record.date, guild.members.me);
-                        saveVoice(guild.id, record.team, record.date, snap);
+                        try {
+                            const snap = await voiceSnapshot(guild, record.team, record.date, guild.members.me);
+                            saveVoice(guild.id, record.team, record.date, snap, true);
+                        } catch (error) { console.error('[SESSION][VOICE]', guild.id, record.team, error.message); }
                     }
                 } catch (error) { console.error('[SESSION][VOICE]', guild.id, error.message); }
             }
@@ -222,4 +259,4 @@ function start(client) {
     timer = setInterval(() => tick().catch(console.error), 60_000);
     timer.unref?.();
 }
-module.exports = { local, dateKey, clock, resolveTeam, state, config, configure, getSession, open, sameDayCompo, classify, voiceSnapshot, saveVoice, declare, declarations, decide, collect, close, start };
+module.exports = { local, dateKey, clock, resolveTeam, state, config, configure, getSession, open, sameDayCompo, classify, voiceSnapshot, saveVoice, declare, declarations, decide, collect, close, start, getDraft, saveDraft, clearDraft, history, archiveComposition };
