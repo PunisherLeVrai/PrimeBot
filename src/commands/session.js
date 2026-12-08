@@ -36,6 +36,8 @@ const command = new SlashCommandBuilder().setName('session').setDescription('Ges
     .addSubcommand(s => s.setName('declarations').setDescription('Consulter les déclarations de la session')
         .addStringOption(teamOption).addStringOption(dateOption)
         .addIntegerOption(o=>o.setName('page').setDescription('Page').setMinValue(1)))
+    .addSubcommand(s => s.setName('compositions').setDescription('Historique des compositions de l’équipe')
+        .addStringOption(teamOption).addIntegerOption(o=>o.setName('page').setDescription('Page').setMinValue(1)))
     .addSubcommand(s => s.setName('decision').setDescription('Valider ou refuser une déclaration')
         .addStringOption(o=>o.setName('dossier').setDescription('Identifiant affiché dans /session declarations').setRequired(true))
         .addStringOption(o=>o.setName('decision').setDescription('Décision').setRequired(true)
@@ -83,7 +85,7 @@ async function execute(i) {
     await i.deferReply({flags:ephemeral});
     try {
         const {system,key}=session.resolveTeam(i.guildId,i.options.getString('equipe'));
-        const date=session.dateKey(['configurer','vocal','decision'].includes(action)?null:i.options.getString('date'));
+        const date=session.dateKey(['configurer','vocal','decision','compositions'].includes(action)?null:i.options.getString('date'));
         if(action==='configurer') {
             const changes={};
             const channel=i.options.getChannel('vocal');
@@ -145,6 +147,20 @@ async function execute(i) {
             if(page>max)throw Error('Page inexistante.');
             const lines=all.slice((page-1)*size,page*size).map(d=>'<@'+d.userId+'> • '+labels[d.type]+' • '+statusLabels[d.status]+'\nDossier : `'+d.id+'`\n'+safe(d.note||'Aucune précision',350));
             return i.editReply({embeds:[embed('SESSION • DÉCLARATIONS',date+' · '+all.length+' dossier(s) · page '+page+'/'+max+'\n\n'+(lines.join('\n\n')||'Aucune déclaration.'))],allowedMentions});
+        }
+        if(action==='compositions'){
+            const all=session.history(i.guildId,key);
+            const page=i.options.getInteger('page')||1, size=5, max=Math.max(1,Math.ceil(all.length/size));
+            if(page>max)throw Error('Page inexistante.');
+            const lines=[];
+            for(const item of all.slice((page-1)*size,page*size)){
+                try {
+                    const channel=await i.guild.channels.fetch(item.channelId);
+                    if(!channel||channel.guildId!==i.guildId||!channel.permissionsFor(i.member)?.has(PermissionFlagsBits.ViewChannel))continue;
+                    lines.push('<t:'+Math.floor(item.at/1000)+':F> • '+safe(item.formation,80)+' • '+item.ids.filter(Boolean).length+'/11\n'+tags(item.ids.filter(Boolean)));
+                } catch { /* Ne pas afficher les données d’un salon non accessible. */ }
+            }
+            return i.editReply({embeds:[embed('SESSION • HISTORIQUE COMPO','Page '+page+'/'+max+' — jusqu’à 100 versions enregistrées\n\n'+(lines.join('\n\n')||'Aucune version accessible sur cette page.'))],allowedMentions});
         }
         if(action==='decision'){
             const dossier=i.options.getString('dossier');
