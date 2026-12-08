@@ -40,6 +40,7 @@ const client = new Client({
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMessageReactions,
+    GatewayIntentBits.GuildVoiceStates,
   ],
   partials: [
     Partials.Channel,
@@ -95,6 +96,7 @@ client.once(Events.ClientReady, () => {
 
   try {
     require("./core/mvp").start(client);
+    require("./core/sessionCenter").start(client);
     startWeeklyRoster(client);
     startAutomationRunner(client, {
       loopMs: 20_000,
