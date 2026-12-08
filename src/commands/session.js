@@ -100,7 +100,7 @@ async function execute(i) {
             return i.editReply({embeds:[embed('SESSION • CONFIGURATION',[
                 'Équipe : '+safe(system.nom||key), 'Vocal : '+(cfg.voiceChannel?'<#'+cfg.voiceChannel+'>':'Non configuré'),
                 'Validation : '+cfg.confirm,'RDV : '+cfg.meeting,'Fin : '+cfg.end,'Contrôle automatique : '+(cfg.auto?'ON':'OFF'),
-                'Horaires Europe/Paris. Ces réglages ne changent pas encore le texte de /compo.'
+                'Horaires Europe/Paris. Ces horaires seront utilisés lors de la prochaine publication ou modification de /compo.'
             ].join('\n'))],allowedMentions});
         }
         if(action==='ouvrir'){
