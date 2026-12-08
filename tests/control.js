@@ -28,14 +28,69 @@ async function main() {
     config.upsertGuildConfig(A, { staffRoleIds: [STAFF] });
     config.upsertGuildConfig(B, { staffRoleIds: ['555555555555555555'] });
     assert.throws(() => config.upsertGuildConfig(A, { staffRoleIds: [A] }), /everyone/);
-    // Le véritable handler d'export n'envoie que le serveur courant.
+    // Export étendu : données de configuration isolées et sans votes individuels.
+    const store = require('../src/core/mvpStore');
+    const CHANNEL = '666666666666666666', PRIVATE = '777777777777777777';
+    const ABSENT = '888888888888888888', POST = '999999999999999999';
+    config.upsertGuildConfig(A, {
+        postRoleIds: [POST],
+        disponibilites: [
+            { id: 'suisse', nom: 'Suisse', disposChannelId: CHANNEL, reportChannelId: PRIVATE,
+                playerRoleIds: [USER], dispoMessageIds: [ABSENT],
+                automations: { checkDispo: { enabled: true, times: ['17:00'] } } },
+            { id: 'belgique', nom: 'Belgique', disposChannelId: ABSENT,
+                automations: { rappel: { enabled: true, times: ['16:00'] } } },
+        ],
+    });
+    store.change(A, g => {
+        g.config = { duration: 45, enabled: true, voteChannel: CHANNEL, resultChannel: PRIVATE, voterRole: USER, rewardRole: POST };
+        g.compos.suisse = { formation: '4-2-1-3', roleId: POST, channelId: CHANNEL, ids: ['SECRET_PLAYER_A'], messageId: 'SECRET_MESSAGE_A' };
+        g.polls.test = { votes: { SECRET_VOTER: 'SECRET_CANDIDATE' } };
+    });
+    store.change(B, g => { g.config = { duration: 999 }; g.compos.secret = { formation: 'SECRET_OTHER_GUILD' }; });
+    const permissions = { bitfield: 1024n, toArray: () => ['ViewChannel'] };
+    const testRole = (id, name) => ({ id, name, permissions, position: 1 });
+    const testChannel = (id, name, visible) => ({ id, guildId: A, name, type: 0,
+        permissionsFor: () => ({ has: () => visible }),
+        permissionOverwrites: { cache: new Map([[STAFF, { id: STAFF, type: 0, allow: permissions, deny: { bitfield: 0n } }],
+            [USER, { id: USER, type: 1, allow: permissions }]]) } });
+    const testGuild = { id: A, name: 'PRIME TEST',
+        roles: { cache: new Map([[STAFF, testRole(STAFF, 'Staff')], [USER, testRole(USER, 'Joueur')], [POST, testRole(POST, 'DC')]]) },
+        channels: { cache: new Map([[CHANNEL, testChannel(CHANNEL, 'disponibilites', true)], [PRIVATE, testChannel(PRIVATE, 'SECRET_CHANNEL', false)]]) } };
     let payload;
-    const i = { guildId: A, user: { id: USER }, inGuild: () => true,
+    const i = { guildId: A, guild: testGuild, user: { id: USER }, inGuild: () => true,
         member: { permissions: { has: () => false }, roles: { cache: new Map([[STAFF, {}]]) } }, reply: async value => { payload = value; } };
-    await require('../src/commands/export_config').execute(i);
+    const command = require('../src/commands/export_config');
+    await command.execute(i);
     assert.equal(payload.flags, 64);
-    assert.deepEqual(Object.keys(JSON.parse(payload.files[0].buffer).guilds), [A]);
-    await require('../src/commands/export_config').execute({ ...i, member: { ...i.member, roles: { cache: new Map() } } });
+    assert.equal(payload.files.length, 2);
+    const json = payload.files[0].buffer.toString();
+    const report = payload.files[1].buffer.toString();
+    const exported = JSON.parse(json);
+    assert.deepEqual(Object.keys(exported.guilds), [A]);
+    assert.equal(exported.mvp.duration, 45);
+    assert.equal(exported.guilds[A].disponibilites.length, 2);
+    assert.equal(exported.compositions.lastKnownSettingsByTeam[0].formation, '4-2-1-3');
+    assert.equal(exported.discord.references.channels.find(c => c.id === PRIVATE).status, 'restricted');
+    assert.equal(exported.discord.references.channels.find(c => c.id === ABSENT).status, 'not_in_cache');
+    assert.equal(exported.discord.channels.length, 1);
+    assert.ok(!('permissions' in exported.discord.roles[0]));
+    for (const secret of ['SECRET_PLAYER_A', 'SECRET_MESSAGE_A', 'SECRET_VOTER', 'SECRET_CANDIDATE', 'SECRET_OTHER_GUILD', 'SECRET_CHANNEL', B]) {
+        assert.ok(!json.includes(secret) && !report.includes(secret), `Fuite : ${secret}`);
+    }
+    assert.ok(report.includes('Belgique') && report.includes('17:00') && report.includes('45 min'));
+    await command.execute({ ...i, memberPermissions: { has: () => true } });
+    const adminExport = JSON.parse(payload.files[0].buffer);
+    assert.equal(adminExport.discord.channels.length, 2);
+    assert.equal(adminExport.discord.roles[0].permissions, '1024');
+    assert.equal(adminExport.discord.channels[0].roleOverwrites.length, 1);
+    assert.equal(adminExport.discord.channels[0].memberOverwriteCount, 1);
+    assert.equal(adminExport.discord.channels[0].roleOverwrites[0].roleId, STAFF);
+    await command.execute({ ...i, member: { ...i.member, roles: { cache: new Map() } } });
+    assert.equal(payload.files, undefined);
+    await command.execute({ ...i, member: { ...i.member, roles: [STAFF] } });
+    assert.equal(payload.files.length, 2);
+    await command.execute({ ...i, inGuild: () => false });
     assert.equal(payload.files, undefined);
     // Vérification des accès indirects par rôles et dérogations individuelles.
     const { isStaffChannel } = require('../src/core/staffVisibility');
@@ -58,7 +113,6 @@ async function main() {
     delete process.env.PRIME_OPERATOR_IDS; assert.equal(access.isOperator(USER), false);
     process.env.PRIME_OPERATOR_IDS = USER; assert.equal(access.isOperator(USER), true); assert.equal(access.isOperator(A), false);
     // Restaurer un fichier corrompu et une base absente sans supprimer le secours.
-    const store = require('../src/core/mvpStore');
     store.change(A, g => { g.config.duration = 30; });
     const original = fs.readFileSync(files['servers.json']);
     const saved = backup.createBackup();

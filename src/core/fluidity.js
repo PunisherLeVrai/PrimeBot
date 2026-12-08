@@ -223,7 +223,7 @@ async function assistant(i, initialView) {
             } else if (action === 'compoReport') {
                 if (state.view !== 'compositions') throw Error('Action expirée.');
                 const previous = getCompo(i.guildId, key()); if (!previous) throw Error('Composition introuvable.');
-                await require('../commands/compo').report(c, previous); return;
+                await require('../commands/compo').report(c, previous, { followUp: true }); return;
             } else if (action === 'poll') {
                 const p = polls(i.guildId, key()).find(p => p.id === selected);
                 if (!p) throw Error('Scrutin terminé ou introuvable.');

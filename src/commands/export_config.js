@@ -1,150 +1,79 @@
-// src/commands/export_config.js
-// Export complet de la configuration PRIME
-// CommonJS — discord.js v14
-
+// Export complet de la configuration du serveur courant — CommonJS / discord.js v14.
 const {
-  SlashCommandBuilder,
-  PermissionFlagsBits,
-  AttachmentBuilder,
-  MessageFlags,
-} = require("discord.js");
+    SlashCommandBuilder,
+    PermissionFlagsBits,
+    AttachmentBuilder,
+    MessageFlags,
+} = require('discord.js');
+const { getGuildConfig } = require('../core/guildConfig');
+const { buildExport, formatReport } = require('../core/configExport');
+const { log } = require('../core/primeAudit');
 
-const {
-  DEFAULT_DATA,
-  getGuildConfig,
-} = require("../core/guildConfig");
-
-function isStaff(member, config) {
-  if (!member) return false;
-
-  if (
-    member.permissions?.has?.(
-      PermissionFlagsBits.Administrator
-    )
-  ) {
-    return true;
-  }
-
-  const roleIds = Array.isArray(config?.staffRoleIds)
-    ? config.staffRoleIds
-    : [];
-
-  return roleIds.some((roleId) =>
-    member.roles?.cache?.has?.(String(roleId))
-  );
-}
-
-function pad2(value) {
-  return String(value).padStart(2, "0");
-}
-
-function stamp(date = new Date()) {
-  return (
-    `${date.getFullYear()}-` +
-    `${pad2(date.getMonth() + 1)}-` +
-    `${pad2(date.getDate())}_` +
-    `${pad2(date.getHours())}-` +
-    `${pad2(date.getMinutes())}`
-  );
+function isStaff(interaction) {
+    if (!interaction.inGuild()) return false;
+    if (interaction.memberPermissions?.has?.(PermissionFlagsBits.Administrator) ||
+        interaction.member?.permissions?.has?.(PermissionFlagsBits.Administrator)) return true;
+    const config = getGuildConfig(interaction.guildId);
+    const roles = interaction.member?.roles;
+    return (config?.staffRoleIds || []).some(id => String(id) !== String(interaction.guildId) &&
+        (roles?.cache?.has?.(String(id)) || (Array.isArray(roles) && roles.includes(String(id)))));
 }
 
 module.exports = {
-  data: new SlashCommandBuilder()
-    .setName("export_config")
-    .setDescription(
-      "Exporter la configuration de ce serveur uniquement."
-    )
-    .setDefaultMemberPermissions(0n),
+    data: new SlashCommandBuilder()
+        .setName('export_config')
+        .setDescription('Exporter la configuration de ce serveur uniquement.')
+        .setDefaultMemberPermissions(0n),
 
-  async execute(interaction) {
-    try {
-      if (!interaction.inGuild()) {
-        return interaction.reply({
-          content: "⛔ Commande disponible uniquement sur un serveur.",
-          flags: MessageFlags.Ephemeral,
-        });
-      }
-
-      const config =
-        getGuildConfig(interaction.guildId) || {};
-
-      if (!isStaff(interaction.member, config)) {
-        return interaction.reply({
-          content: "⛔ Accès réservé au STAFF.",
-          flags: MessageFlags.Ephemeral,
-        });
-      }
-
-      const guildId = String(interaction.guildId);
-      const data = { version: DEFAULT_DATA.version, guilds: {} };
-      const current = getGuildConfig(guildId);
-      if (current) data.guilds[guildId] = current;
-      const json = JSON.stringify(data, null, 2);
-
-      const filename = `prime_${guildId}_${stamp()}.json`;
-
-      const attachment = new AttachmentBuilder(
-        Buffer.from(json, "utf8"),
-        { name: filename }
-      );
-
-      const guildCount = Object.keys(
-        data.guilds || {}
-      ).length;
-
-      const guildConfig =
-        data.guilds?.[String(interaction.guildId)] || {};
-
-      const automations = guildConfig.automations || {};
-      const check = automations.checkDispo || {};
-      const rappel = automations.rappel || {};
-      const avertissement =
-        automations.avertissement || {};
-
-      const response = await interaction.reply({
-        content:
-          `✅ Export PRIME effectué.\n` +
-          `Fichier : \`${filename}\`\n` +
-          `Serveurs exportés : **${guildCount}**\n\n` +
-          `Global : **${automations.enabled ? "ON" : "OFF"}**\n` +
-          `CheckDispo : **${check.enabled ? "ON" : "OFF"}** — ` +
-          `horaires : **${Array.isArray(check.times) ? check.times.length : 0}**\n` +
-          `Rappel : **${rappel.enabled ? "ON" : "OFF"}** — ` +
-          `horaires : **${Array.isArray(rappel.times) ? rappel.times.length : 0}**\n` +
-          `Avertissement : **${avertissement.enabled ? "ON" : "OFF"}** — ` +
-          `rôle : ${
-            avertissement.roleId
-              ? `<@&${avertissement.roleId}>`
-              : "aucun"
-          }`,
-        files: [attachment],
-        flags: MessageFlags.Ephemeral,
-        allowedMentions: { parse: [] },
-      });
-      require("../core/primeAudit").log(guildId, interaction.user.id, "config.export", guildId);
-      return response;
-    } catch (error) {
-      console.error("[PRIME][EXPORT_CONFIG]", error);
-
-      try {
-        if (interaction.deferred) {
-          return interaction.editReply({
-            content: "⚠️ Erreur pendant l’export.",
-          });
+    async execute(interaction) {
+        try {
+            if (!interaction.inGuild()) {
+                return interaction.reply({ content: '⛔ Commande disponible uniquement sur un serveur.', flags: MessageFlags.Ephemeral });
+            }
+            if (!isStaff(interaction)) {
+                return interaction.reply({ content: '⛔ Accès réservé au STAFF.', flags: MessageFlags.Ephemeral });
+            }
+            // Pas de requête de membres, de messages ou de réactions : lecture locale uniquement.
+            const data = buildExport(interaction);
+            const cfg = data.guilds[data.export.guildId] || {};
+            const stamp = data.export.createdAt.replace(/[:.]/g, '-');
+            const prefix = `prime_${data.export.guildId}_${stamp}`;
+            const json = Buffer.from(JSON.stringify(data, null, 2), 'utf8');
+            const report = Buffer.from(formatReport(data), 'utf8');
+            // Rester sous la limite conservative de 8 Mio par réponse, sans export tronqué.
+            if (json.length + report.length > 8 * 1024 * 1024) {
+                return interaction.reply({ content: '⚠️ Export trop volumineux pour Discord. Demande à l’exploitant un export local sécurisé.', flags: MessageFlags.Ephemeral });
+            }
+            const files = [
+                new AttachmentBuilder(json, { name: `${prefix}.json` }),
+                new AttachmentBuilder(report, { name: `${prefix}_rapport.txt` }),
+            ];
+            const response = await interaction.reply({
+                content: [
+                    '✅ **PRIMEBOT — Export complet de configuration**',
+                    'Deux fichiers : configuration JSON + rapport détaillé en français.',
+                    `Serveur courant uniquement · ${cfg.disponibilites?.length || 0} équipe(s) configurée(s)`,
+                    `Automations : **${cfg.automations?.enabled ? 'ON' : 'OFF'}** · MVP : **${data.mvp.enabled ? 'ON' : 'OFF'}** (${data.mvp.duration} min)`,
+                    `Inventaire Discord (cache) : ${data.discord.roles.length} rôle(s), ${data.discord.channels.length} salon(s)`,
+                    data.export.configured ? 'Aucune donnée d’un autre serveur ni vote individuel.' : '⚠️ Aucun réglage principal enregistré pour ce serveur.',
+                    '🔒 Export privé de configuration, distinct des sauvegardes CONTROL.',
+                ].join('\n'),
+                files,
+                flags: MessageFlags.Ephemeral,
+                allowedMentions: { parse: [] },
+            });
+            log(interaction.guildId, interaction.user.id, 'config.export', interaction.guildId, { schemaVersion: 2 });
+            return response;
+        } catch (error) {
+            console.error('[PRIME][EXPORT_CONFIG]', error);
+            const payload = { content: '⚠️ Export impossible. Vérifie les fichiers de configuration et les logs du bot. Aucune donnée n’a été modifiée.', allowedMentions: { parse: [] } };
+            try {
+                if (interaction.deferred) return await interaction.editReply(payload);
+                if (interaction.replied) return await interaction.followUp({ ...payload, flags: MessageFlags.Ephemeral });
+                return await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+            } catch (replyError) {
+                console.error('[PRIME][EXPORT_CONFIG][REPLY]', replyError);
+            }
         }
-
-        if (!interaction.replied) {
-          return interaction.reply({
-            content: "⚠️ Erreur pendant l’export.",
-            flags: MessageFlags.Ephemeral,
-          });
-        }
-
-        return interaction.followUp({
-          content: "⚠️ Erreur pendant l’export.",
-          flags: MessageFlags.Ephemeral,
-        });
-      } catch {}
-    }
-  },
+    },
 };

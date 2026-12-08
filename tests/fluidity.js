@@ -95,6 +95,42 @@ async function click(action, values = []) {
     const copied = compo.lineupFor('433', store.get(guildId).compos.team0);
     assert.equal(copied[0], 'a'); assert.equal(copied[1], 'b');
     assert.equal(copied.length, 11);
+    // Rapport de convocation : les répondants hors compo sont inclus, sans
+    // ajouter les autres membres du serveur à la liste des sans-réponse.
+    const roster = { ids: ['11', '12', '13', null, '11'], channelId: 'channel', messageId: 'message' };
+    const choices = [new Set(['11', '21', '24']), new Set(['22', '24']), new Set(['23'])];
+    const report = compo.reportGroups(roster, choices);
+    assert.deepEqual(report.groups.map(g => g.map(x => x.id)), [['11','21'], ['22'], ['23'], ['12','13'], ['24']]);
+    assert.equal(report.convocations, 3);
+    assert.equal(report.respondents, 5);
+    assert.equal(report.outside, 4);
+    assert.equal(report.groups[0][0].outside, false);
+    assert.equal(report.groups[0][1].outside, true);
+    assert.match(compo.reportPages(report)[0], /<@24> · Hors compo · ✅ ❌/);
+    assert.match(compo.reportPages(report)[0], /Sans réponse \(convoqués uniquement\)/);
+    const many = Array.from({ length: 360 }, (_, n) => String(100000000000000000n + BigInt(n)));
+    const pages = compo.reportPages(compo.reportGroups(roster, [new Set(many), new Set(), new Set()]));
+    assert.ok(pages.length > 1);
+    assert.ok(pages.every(page => page.length <= 3800));
+    for (const id of many) assert.equal(pages.join('\n').split(`<@${id}>`).length, 2);
+    const reactions = ['✅','❌','🎽'].map((name, n) => ({
+        emoji: { name }, users: { fetch: async () => new Map([...choices[n]].map(id => [id, { id, bot: false }]).concat([['999', { id: '999', bot: true }]])) }
+    }));
+    const reportChannel = { permissionsFor: () => ({ has: () => true }), messages: { fetch: async () => ({ reactions: { cache: reactions } }) } };
+    const reportInteraction = { ...interaction, guild: { ...interaction.guild, channels: { fetch: async () => reportChannel } }, followUp: async payload => { follow = payload; } };
+    await compo.report(reportInteraction, roster);
+    assert.match(last.embeds[0].data.description, /<@21> · Hors compo/);
+    assert.doesNotMatch(last.embeds[0].data.description, /<@999>/);
+    assert.deepEqual(last.allowedMentions, { parse: [] });
+    const original = last;
+    await compo.report(reportInteraction, roster, { followUp: true });
+    assert.equal(last, original);
+    assert.equal(follow.flags, 64);
+    await assert.rejects(compo.report({ ...reportInteraction, member: nonStaff }, roster), /staff/);
+    reactions[0].users.fetch = async () => { throw Error('API indisponible'); };
+    await assert.rejects(compo.report(reportInteraction, roster), /API indisponible/);
+    assert.equal(last, original);
+    console.log('COMPO : répondants hors compo, sans-réponse ciblés, bots exclus, pagination complète, confidentialité et échec API validés.');
     await fluidity.open({ ...interaction, member: nonStaff }); assert.equal(last.flags, 64); assert.match(last.content, /staff/);
     await fluidity.open({ ...interaction, channel: { permissionsFor: () => denied } }); assert.equal(last.flags, 64);
     await fluidity.open(interaction); assert.equal(last.flags, undefined); validateLayout();

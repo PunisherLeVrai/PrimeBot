@@ -130,7 +130,57 @@ function publishedButtons() {
     )];
 }
 
-async function report(i, composition) {
+// Tous les répondants humains sont comptés, même hors composition.
+// Seuls les joueurs convoqués peuvent être considérés comme sans réponse.
+function reportGroups(composition, responses) {
+    const convocations = new Set(composition.ids.filter(Boolean));
+    const respondents = new Set(responses.flatMap(users => [...users]));
+    const groups = [[], [], [], [], []];
+    for (const id of new Set([...convocations, ...respondents])) {
+        const choices = responses.map((users, n) => users.has(id) ? n : -1).filter(n => n !== -1);
+        const group = choices.length === 0 ? 3 : choices.length > 1 ? 4 : choices[0];
+        groups[group].push({ id, outside: !convocations.has(id), choices });
+    }
+    return {
+        groups,
+        convocations: convocations.size,
+        respondents: respondents.size,
+        outside: [...respondents].filter(id => !convocations.has(id)).length
+    };
+}
+
+// Découper avant de construire les embeds : primeTheme tronque à 4096 caractères.
+// Les mentions ne sont jamais coupées, et aucun répondant n'est masqué.
+function reportPages(data) {
+    const emojis = ['✅', '❌', '🎽'];
+    const labels = ['✅ Présents', '❌ Absents', '🎽 Remplaçants', '⏳ Sans réponse (convoqués uniquement)', '⚠️ Réponses multiples'];
+    const summary = `**Convoqués : ${data.convocations} · Répondants : ${data.respondents}**\nHors composition : ${data.outside} · Sans réponse : ${data.groups[3].length}\nActualisé <t:${Math.floor(Date.now() / 1000)}:R>`;
+    const limit = 3800;
+    const pages = [];
+    let page = summary;
+    for (const [n, group] of data.groups.entries()) {
+        const heading = `**${labels[n]} — ${group.length}**`;
+        const lines = group.length ? group.map(({ id, outside, choices }) =>
+            `<@${id}>${outside ? ' · Hors compo' : ''}${n === 4 ? ' · ' + choices.map(choice => emojis[choice]).join(' ') : ''}`
+        ) : ['Aucun'];
+        let first = true;
+        for (const line of lines) {
+            let addition = first ? `\n\n${heading}\n${line}` : `\n${line}`;
+            if (page.length + addition.length > limit) {
+                pages.push(page);
+                page = summary;
+                addition = `\n\n${heading}${first ? '' : ' (suite)'}\n${line}`;
+            }
+            page += addition;
+            first = false;
+        }
+    }
+    pages.push(page);
+    return pages;
+}
+
+async function report(i, composition, { followUp = false } = {}) {
+    if (!authorized(i)) throw Error('Accès réservé au staff.');
     const channel = await i.guild.channels.fetch(composition.channelId);
     if (!channel?.permissionsFor(i.member)?.has(PermissionFlagsBits.ViewChannel) || !channel.permissionsFor(i.member)?.has(PermissionFlagsBits.ReadMessageHistory)) throw Error('Salon de composition inaccessible.');
     const message = await channel.messages.fetch({ message: composition.messageId, force: true });
@@ -139,14 +189,16 @@ async function report(i, composition) {
         const reaction = message.reactions.cache.find(r => r.emoji.name === emoji);
         return reaction ? fetchReactionUsers(reaction) : new Set();
     }));
-    const groups = [[], [], [], [], []];
-    for (const id of new Set(composition.ids.filter(Boolean))) {
-        const choices = responses.map((users, n) => users.has(id) ? n : -1).filter(n => n !== -1);
-        groups[choices.length === 0 ? 3 : choices.length > 1 ? 4 : choices[0]].push(`<@${id}>`);
+    const pages = reportPages(reportGroups(composition, responses));
+    for (const [n, description] of pages.entries()) {
+        const title = 'RAPPORT DE CONVOCATION' + (pages.length > 1 ? ` · ${n + 1}/${pages.length}` : '');
+        const payload = { embeds: [embed(title, description)], allowedMentions: { parse: [] } };
+        if (followUp || n > 0) {
+            await i.followUp({ ...payload, flags: MessageFlags.Ephemeral });
+        } else {
+            await i.editReply(payload);
+        }
     }
-    const labels = ['✅ Présents', '❌ Absents', '🎽 Remplaçants', '⏳ Sans réponse', '⚠️ Réponses multiples'];
-    const description = groups.map((group, n) => `**${labels[n]} (${group.length})**\n${group.join(' · ') || 'Aucun'}`).join('\n\n');
-    await i.editReply({ embeds: [embed('RAPPORT DE CONVOCATION', description + `\n\n**Total : ${groups.reduce((sum, group) => sum + group.length, 0)} convoqués**\nActualisé <t:${Math.floor(Date.now() / 1000)}:R>`) ], allowedMentions: { parse: [] } });
 }
 
 // Une seule publication simultanée par serveur, pour protéger les rôles partagés.
@@ -344,3 +396,7 @@ module.exports.report = report;
 module.exports.formationLabel = formationLabel;
 module.exports.lineupFor = lineupFor;
 module.exports.assignPlayer = assignPlayer;
+
+// Fonctions pures testables sans connexion à Discord.
+module.exports.reportGroups = reportGroups;
+module.exports.reportPages = reportPages;
