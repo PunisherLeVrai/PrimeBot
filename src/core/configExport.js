@@ -115,7 +115,13 @@ function buildExport(interaction) {
         channelId: idOrNull(compo.channelId),
         // Pas d'IDs de joueurs, de photo, de contenu ou de votes.
     }));
+    // Export des seuls réglages SESSION ; jamais les dossiers, brouillons, présences ou archives.
+    const sessionSettings = Object.entries(mvpData.session35?.config || {}).filter(([key]) => key.startsWith('team:')).map(([key, cfg]) => ({
+        teamId: key.slice(5), voiceChannel: idOrNull(cfg.voiceChannel),
+        confirm: cfg.confirm || '19:45', meeting: cfg.meeting || '20:45', end: cfg.end || '23:00', auto: cfg.auto === true
+    }));
     const refs = collectReferences(config, mvp, compositionSettings, guildId);
+    for (const cfg of sessionSettings) if (cfg.voiceChannel) refs.channels.add(cfg.voiceChannel);
     const rolesCache = guild?.roles?.cache;
     const channelsCache = guild?.channels?.cache;
     // Les permissions de salon ne prouvent pas l'appartenance à un fil privé.
@@ -151,10 +157,11 @@ function buildExport(interaction) {
         },
         mvp,
         compositions: {
-            // Les horaires sont des constantes du module compo, pas des options sauvegardées.
+            // Valeurs par défaut, surchargeables par équipe dans SESSION.
             defaults: { confirmBefore: '19:45', voiceMeeting: '20:45', expectedEnd: '23:00', endMayChange: true, minPlayers: 1, maxPlayers: 11 },
             lastKnownSettingsByTeam: compositionSettings,
         },
+        session: { timezone: 'Europe/Paris', settingsByTeam: sessionSettings },
         discord: { roles, channels, references },
     };
 }
@@ -221,11 +228,14 @@ function formatReport(data) {
         `Rôle récompense : ${role(mvp.rewardRole)}`,
         'Vote modifiable / retirable, pas de vote pour soi, durée intégrale, résultats provisoires réservés au staff.',
         '', '05 — COMPOSITIONS',
-        'Horaires intégrés au code : validation 19h45 ; vocal 20h45 ; fin prévue 23h00 (variable).',
+        'Horaires par défaut : validation 19h45 ; vocal 20h45 ; fin prévue 23h00 (variable). Réglages par équipe ci-dessous.',
         'Composition de 1 à 11 joueurs. Derniers paramètres enregistrés par équipe (sans effectif) :');
     for (const compo of data.compositions.lastKnownSettingsByTeam) lines.push(
         `  ${compo.teamId} — ${compo.formation || 'Formation non renseignée'} — ${channel(compo.channelId)} — ${role(compo.roleId)}`);
     if (!data.compositions.lastKnownSettingsByTeam.length) lines.push('  Aucune composition enregistrée.');
+    lines.push('', 'SESSION — RÉGLAGES PAR ÉQUIPE', 'Fuseau : Europe/Paris');
+    for (const s of data.session.settingsByTeam) lines.push(`${s.teamId} — validation ${s.confirm} — vocal ${s.meeting} — fin ${s.end} — ${channel(s.voiceChannel)} — contrôle auto ${onOff(s.auto)}`);
+    if (!data.session.settingsByTeam.length) lines.push('Aucun réglage spécifique ; horaires par défaut.');
     lines.push('', '06 — INVENTAIRE DISCORD (CACHE)',
         `Rôles : ${data.discord.roles.length} | Salons : ${data.discord.channels.length}`,
         'Une référence non présente dans le cache ne prouve pas sa suppression.',
