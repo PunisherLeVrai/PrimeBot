@@ -307,11 +307,13 @@ async function editSession(i, options) {
                             if (photo && !permissions.has(PermissionFlagsBits.AttachFiles)) throw Error('Permission Joindre des fichiers requise.');
                             if (everyone && !permissions.has(PermissionFlagsBits.MentionEveryone)) throw Error('PrimeBot ne peut pas mentionner everyone.');
                             const content = everyone ? '@everyone' : mentionId ? `<@&${mentionId}>` : '';
+                            const schedule = require('../core/sessionCenter').config(i.guildId, team);
+                            const hour = value => value.replace(':', 'h');
                             const official = {
                                 embeds: [embed('COMPOSITION OFFICIELLE', [
-                                    '📋 Merci de valider avant **19h45**',
-                                    '🎙️ RDV à **20h45 en voc**',
-                                    '⏱️ Fin prévue : **23h00 max** (susceptible de changer selon les événements)',
+                                    `📋 Merci de valider avant **${hour(schedule.confirm)}**`,
+                                    `🎙️ RDV à **${hour(schedule.meeting)} en voc**`,
+                                    `⏱️ Fin prévue : **${hour(schedule.end)} max** (susceptible de changer selon les événements)`,
                                     `⚽ Formation : **${formationLabel(formation)}**`,
                                     '',
                                     ...posts.map((p, n) => `**${p} :** ${ids[n] ? `<@${ids[n]}>` : 'IA'}`),
