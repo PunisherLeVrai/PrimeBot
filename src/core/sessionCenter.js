@@ -68,7 +68,7 @@ function archiveComposition(guild, team, previous, current, actor) {
     const h = d.compoHistory ||= {};
     const list = h['team:' + team] ||= [];
     function add(c, by) {
-        if (!c?.messageId || list.some(x => x.messageId === c.messageId && x.at === c.at)) return;
+        if (!c?.messageId || !Array.isArray(c.ids) || list.some(x => x.messageId === c.messageId && x.at === c.at)) return;
         list.unshift({ formation: c.formation, ids: [...c.ids], at: c.at, channelId: c.channelId, messageId: c.messageId, actor: by || null });
     }
     add(previous, null);
@@ -176,10 +176,13 @@ function decide(guildId, team, id, actor, status, now = Date.now()) {
     });
 }
 function mvpSummary(guildId, team, date) {
-    return Object.values(store.get(guildId).polls || {}).filter(p => String(p.team) === team && Number.isFinite(p.started) && local(p.started).date === date).map(p => ({
-        id: p.id, closed: Boolean(p.closed), ends: p.ends,
-        winners: p.closed ? store.results(p).winners : []
-    }));
+    return Object.values(store.get(guildId).polls || {}).filter(p => String(p.team) === team && Number.isFinite(p.started) && local(p.started).date === date).map(p => {
+        const closed = Boolean(p.closed && p.published);
+        const counts = closed ? store.results(p).counts : {};
+        const scores = [...new Set(Object.values(counts).filter(n => n > 0))].sort((a,b)=>b-a).slice(0,3);
+        return { id: p.id, closed, ends: p.ends, channelId: p.resultChannel || p.channel,
+            podium: scores.map(score => Object.keys(counts).filter(id => counts[id] === score)) };
+    });
 }
 async function collect(guild, system, team, date, member, now = Date.now()) {
     const record = getSession(guild.id, team, date);
@@ -224,7 +227,7 @@ function close(guildId, team, date, actor, summary, now = Date.now()) {
         const record = d.sessions[keyOf(team, date)];
         if (!record || record.closedAt) throw Error('Session non ouverte ou déjà terminée.');
         if (summary.date !== date || summary.team !== team) throw Error('Rapport incohérent.');
-        if (summary.mvp.some(p => !p.closed)) throw Error('Un scrutin MVP est encore en cours ou en attente de clôture.');
+        if (summary.mvp.some(p => !p.closed)) throw Error('Un scrutin MVP est encore en cours ou en attente de publication.');
         Object.assign(record, { closedAt: now, closedBy: actor, summary });
         return record;
     });
