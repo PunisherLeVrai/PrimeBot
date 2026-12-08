@@ -64,17 +64,30 @@ function reportEmbed(report, name, record) {
         report.declarations.pending+' en attente · '+report.declarations.accepted+' validées · '+report.declarations.refused+' refusées',
         '', '**MVP**',
         report.mvp.length ? report.mvp.filter(p=>p.closed).length+' scrutin(s) terminé(s) · '+report.mvp.filter(p=>!p.closed).length+' en cours / en attente de clôture' : 'Aucun scrutin enregistré pour cette date.',
+        ...(report.visiblePodiums || []),
         ...report.errors.map(e=>'⚠️ '+e),
         '', 'Les présences vocales ne prouvent pas la participation à un match. Aucune sanction automatique.'
     ];
     return embed('PRIME SESSION CENTER',lines.join('\n')).setTimestamp(new Date(report.at));
+}
+async function visibleReport(i, report) {
+    const visiblePodiums=[];
+    // Les podiums ne sont affichés que si les résultats sont déjà publiés et le salon accessible.
+    for (const p of report.mvp.filter(p=>p.closed && p.channelId && p.podium?.length).slice(0,3)) {
+        try {
+            const channel=await i.guild.channels.fetch(p.channelId);
+            if(!channel||channel.guildId!==i.guildId||!channel.permissionsFor(i.member)?.has(PermissionFlagsBits.ViewChannel))continue;
+            visiblePodiums.push(p.podium.map((ids,n)=>['🥇','🥈','🥉'][n]+' '+tags(ids)).join(' | '));
+        } catch { /* Résultat non accessible : conserver uniquement le compteur. */ }
+    }
+    return {...report,visiblePodiums};
 }
 async function reportPayload(i, system, team, date) {
     if (!authorized(i)) throw Error('Accès réservé au staff.');
     const data=await session.collect(i.guild,system,team,date,i.member);
     const record=session.getSession(i.guildId,team,date);
     // Rapport de synthèse : pas d'identité nominative ni de motif privé dans les archives.
-    return { embeds:[reportEmbed(data,system.nom||team,record)], allowedMentions };
+    return { embeds:[reportEmbed(await visibleReport(i,data),system.nom||team,record)], allowedMentions };
 }
 async function execute(i) {
     if (!i.inGuild()) return i.reply({content:'Commande réservée aux serveurs.',flags:ephemeral});
@@ -132,7 +145,7 @@ async function execute(i) {
             if(summary.errors.some(e=>e!=='Disponibilités en direct non consultées pour une autre date.'))throw Error('Rapport incomplet : corrige les accès ou réessaie.');
             session.close(i.guildId,key,date,i.user.id,summary);
             log(i.guildId,i.user.id,'session.close',key,{date});
-            return i.editReply({embeds:[reportEmbed(summary,system.nom||key,{closedAt:Date.now()})],allowedMentions});
+            return i.editReply({embeds:[reportEmbed(await visibleReport(i,summary),system.nom||key,{closedAt:Date.now()})],allowedMentions});
         }
         if(action==='declarer'){
             if(!roleMember(i,system))throw Error('Cette déclaration est réservée aux joueurs de cette équipe.');
