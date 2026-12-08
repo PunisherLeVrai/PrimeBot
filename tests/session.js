@@ -80,5 +80,10 @@ if(require.main===module){
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'prime-session-'));
     process.env.PRIME_DATA_DIR=dir;
     delete process.env.PRIME_MVP_FILE;
-    run(require('../src/core/sessionCenter'),require('../src/core/mvpStore')).then(console.log).catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const Module=require('node:module');
+    const originalLoad=Module._load;
+    Module._load=function(name,...args){ return name==='discord.js' ? { PermissionFlagsBits:{ ViewChannel:1 }, MessageFlags:{ Ephemeral:64 } } : originalLoad.call(this,name,...args); };
+    const session=require('../src/core/sessionCenter'), store=require('../src/core/mvpStore');
+    Module._load=originalLoad;
+    run(session,store).then(console.log).catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>fs.rmSync(dir,{recursive:true,force:true}));
 }
