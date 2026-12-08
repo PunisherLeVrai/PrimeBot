@@ -219,6 +219,15 @@ async function editSession(i, options) {
     const baseline = store.get(i.guildId).compos[team];
     const posts = m.formations[formation].split(' ');
     const ids = lineupFor(formation, existing || copy);
+    const session = require('../core/sessionCenter');
+    const draftOwner = i.user.id;
+    const draftScope = { formation, messageId: baseline?.messageId || null, compoAt: baseline?.at || null,
+        editing: Boolean(existing), channelId: (targetChannel || i.channel)?.id || null };
+    function matchingDraft() {
+        const draft = session.getDraft(i.guildId, team, draftOwner);
+        if (!draft || Date.now() - draft.at > 7 * 86400000 || !Array.isArray(draft.ids) || draft.ids.length !== posts.length) return null;
+        return Object.keys(draftScope).every(key => draft[key] === draftScope[key]) ? draft : null;
+    }
     const effectiveRole = roleId || baseline?.roleId || i.guild.roles.cache.find(r => r.name.toLowerCase() === 'convoqué')?.id;
     if (!effectiveRole) throw Error('Crée le rôle Convoqué ou sélectionne-le avec l’option convoque.');
     if (everyone && !i.memberPermissions.has(PermissionFlagsBits.MentionEveryone)) throw Error('Permission MentionEveryone requise.');
@@ -244,6 +253,7 @@ async function editSession(i, options) {
                     .setCustomId(prefix + 'select:' + position)
                     .setPlaceholder(`Joueur / échange — ${posts[position]}`)
                     .setMinValues(1).setMaxValues(1);
+                const draft = matchingDraft();
                 const buttons = new ActionRowBuilder().addComponents(
                     new ButtonBuilder().setCustomId(prefix + 'prev').setLabel('Précédent').setStyle(ButtonStyle.Secondary).setDisabled(position === 0),
                     new ButtonBuilder().setCustomId(prefix + 'next').setLabel('Suivant / passer').setStyle(ButtonStyle.Secondary).setDisabled(position === posts.length - 1),
@@ -257,7 +267,11 @@ async function editSession(i, options) {
                         new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
                             .setCustomId(prefix + 'position').setPlaceholder('Accéder directement à un poste')
                             .addOptions(posts.map((p, n) => ({ label: `${p} — ${ids[n] ? 'Attribué' : 'IA'}`, value: String(n), default: n === position })))),
-                        new ActionRowBuilder().addComponents(select), buttons
+                        new ActionRowBuilder().addComponents(select), buttons,
+                        new ActionRowBuilder().addComponents(
+                            new ButtonBuilder().setCustomId(prefix + 'resumeDraft').setLabel('Reprendre brouillon').setStyle(ButtonStyle.Secondary).setDisabled(!draft),
+                            new ButtonBuilder().setCustomId(prefix + 'forgetDraft').setLabel('Effacer brouillon').setStyle(ButtonStyle.Secondary).setDisabled(!session.getDraft(i.guildId, team, draftOwner))
+                        )
                     ],
                     allowedMentions: m.quiet
                 };
@@ -279,7 +293,7 @@ async function editSession(i, options) {
                     await c.deferUpdate();
                     const action = c.customId.slice(prefix.length);
                     if (action === 'cancel') {
-                        await i.editReply({ embeds: [embed(title, 'Composition annulée.')], components: [] });
+                        await i.editReply({ embeds: [embed(title, 'Éditeur fermé. Le brouillon reste disponible pendant 7 jours.')], components: [] });
                         finished = true;
                         collector.stop('cancelled');
                         return;
@@ -333,6 +347,8 @@ async function editSession(i, options) {
                             }
                             store.change(i.guildId, g => {
                                 g.compos[team] = { formation, ids: [...ids], at: Date.now(), channelId: channel.id, messageId: published.id, roleId: effectiveRole };
+                                session.archiveComposition(g, team, current, g.compos[team], c.user.id);
+                                if (g.session35?.drafts) delete g.session35.drafts['draft:' + team + ':' + draftOwner];
                             });
                             require("../core/primeAudit").log(i.guildId, c.user.id, existing ? "compo.edit" : "compo.publish", team, { count: selected.length });
                             const failures = [];
@@ -362,7 +378,15 @@ async function editSession(i, options) {
                         collector.stop('published');
                         return;
                     }
-                    if (action === 'position') {
+                    if (action === 'resumeDraft') {
+                        const draft = matchingDraft();
+                        if (!draft) throw Error('Brouillon expiré ou incompatible avec cette composition.');
+                        if (new Set(draft.ids.filter(Boolean)).size !== draft.ids.filter(Boolean).length) throw Error('Brouillon invalide.');
+                        ids.splice(0, ids.length, ...draft.ids);
+                        position = Math.min(posts.length - 1, Math.max(0, Number(draft.position) || 0));
+                    } else if (action === 'forgetDraft') {
+                        session.clearDraft(i.guildId, team, draftOwner);
+                    } else if (action === 'position') {
                         const n = Number(c.values[0]);
                         if (!Number.isInteger(n) || n < 0 || n >= posts.length) throw Error('Poste invalide.');
                         position = n;
@@ -378,6 +402,9 @@ async function editSession(i, options) {
                         assignPlayer(ids, position, id);
                         if (position < posts.length - 1) position++;
                     }
+                    if (action === 'resumeDraft' || action === 'clear' || action.startsWith('select:')) {
+                        session.saveDraft(i.guildId, team, draftOwner, { ...draftScope, ids: [...ids], position });
+                    }
                     await i.editReply(payload());
                 } catch (error) {
                     console.error('[COMPO]', error);
@@ -388,7 +415,7 @@ async function editSession(i, options) {
                 }
             });
             collector.on('end', () => {
-                if (!finished && !busy) i.editReply({ embeds: [embed(title, 'Session expirée. Relance /compo.')], components: [] }).catch(console.error);
+                if (!finished && !busy) i.editReply({ embeds: [embed(title, 'Session expirée. Relance /compo avec la même formation, équipe et salon pour reprendre ton brouillon.')], components: [] }).catch(console.error);
             });
 }
 
