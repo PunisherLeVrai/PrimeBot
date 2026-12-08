@@ -100,7 +100,7 @@ async function assistant(i, initialView) {
         if (state.view === 'session') {
             title = 'SESSION • ' + teamName(team);
             description = `**${DAYS[state.day] || 'Aujourd’hui'}**\nDisponibilités : ${team.dispoMessageIds?.[state.day] ? 'message configuré' : 'à configurer'}\nComposition : ${composition ? `${composition.ids.filter(Boolean).length}/11 joueurs · <t:${Math.floor(composition.at / 1000)}:R>` : 'aucune'}\nMVP actifs : ${polls(i.guildId, key()).length}`;
-            components = [...teamRows(), select('day', 'Jour de la semaine', DAYS.map((label, n) => ({ label, value: String(n), default: state.day === n }))), row(button(id('dispo'), 'Rapport disponibilités', ButtonStyle.Primary), button(id('reminder'), 'Rappel'), button(id('compositions'), 'Compositions'), button(id('sessionReport'), 'Bilan de session')), back()];
+            components = [...teamRows(), select('day', 'Jour de la semaine', DAYS.map((label, n) => ({ label, value: String(n), default: state.day === n }))), row(button(id('dispo'), 'Rapport disponibilités', ButtonStyle.Primary), button(id('reminder'), 'Rappel'), button(id('compositions'), 'Compositions'), button(id('sessionReport'), 'Bilan du jour')), back()];
         } else if (state.view === 'compositions') {
             title = 'COMPOSITIONS • ' + teamName(team);
             description = composition ? `Dernière composition : **${require('../commands/compo').formationLabel(composition.formation)}** · ${composition.ids.filter(Boolean).length}/11\n<t:${Math.floor(composition.at / 1000)}:F>` : 'Aucune composition enregistrée.';
