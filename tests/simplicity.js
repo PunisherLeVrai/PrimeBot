@@ -16,7 +16,8 @@ async function run(load,createHash){
     const discord={ActionRowBuilder:B,ButtonBuilder:B,StringSelectMenuBuilder:B,ChannelSelectMenuBuilder:B,ModalBuilder:B,TextInputBuilder:B,ButtonStyle:{Primary:1,Secondary:2,Success:3,Danger:4,Link:5},ChannelType:{GuildVoice:2},TextInputStyle:{Short:1,Paragraph:2},MessageFlags:{Ephemeral:64},PermissionFlagsBits:{Administrator:1,ViewChannel:2,ReadMessageHistory:3}};
     const common={'./mvpStore':store,'./primeReminder':{systems:()=>teams},'./staffTools':staff,'discord.js':discord};
     const session=load('src/core/sessionCenter.js',{...common,'./primeLive':{},'./reactionService':{}});
-    const simple=load('src/core/simplicity.js',{...common,'node:crypto':{createHash},'./sessionCenter':session,'./primeTheme':{embed:(title,description)=>({title,description}),safe:s=>String(s)},'./primeAudit':{log:()=>{}},'./guildConfig':{getGuildConfig:()=>({})},'./disciplineStore':{getPlayer:()=>({level:0})},'./pseudoStore':{getUserPseudos:()=>null}});
+    const oneTouch=load('src/core/oneTouch.js',{});
+    const simple=load('src/core/simplicity.js',{...common,'./oneTouch':oneTouch,'node:crypto':{createHash},'./sessionCenter':session,'./primeTheme':{embed:(title,description)=>({title,description}),safe:s=>String(s)},'./primeAudit':{log:()=>{}},'./guildConfig':{getGuildConfig:()=>({})},'./disciplineStore':{getPlayer:()=>({level:0})},'./pseudoStore':{getUserPseudos:()=>null}});
     const actor={id:'111111111111111111',username:'Joueur'},guildId='guildA';
     function interaction(options={}){
         const i={id:'222222222222222222',guildId,user:actor,staff:false,member:{roles:{cache:new Map([['role0',{}],['role1',{}]])}},memberPermissions:{has:()=>false},inGuild:()=>true,isMessageComponent:()=>true,isModalSubmit:()=>false,isFromMessage:()=>false,...options};

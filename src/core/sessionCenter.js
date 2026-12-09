@@ -77,7 +77,7 @@ function archiveComposition(guild, team, previous, current, actor) {
 }
 function config(guildId, team) {
     const saved = state(guildId).config['team:' + team] || {};
-    return { voiceChannel: null, meeting: '20:45', confirm: '19:45', end: '23:00', auto: false, autoOpen: false, openDays: [1,2,3,4,5,7], openTime: '08:00', ...saved };
+    return { voiceChannel: null, meeting: '20:45', confirm: '19:45', end: '23:00', auto: false, autoOpen: false, autoArchive: false, openDays: [1,2,3,4,5,7], openTime: '08:00', ...saved };
 }
 function configure(guildId, team, values) {
     for (const k of ['meeting', 'confirm', 'end', 'openTime']) if (values[k] != null) clock(values[k]);
@@ -213,7 +213,7 @@ async function collect(guild, system, team, date, member, now = Date.now()) {
             const latest = sameDayCompo(guild.id, team, date);
             if (!latest || latest.messageId !== c.messageId || latest.at !== c.at) throw Error('Composition modifiée.');
             const groups = classify(c.ids, reactions);
-            result.composition = { id: c.messageId, formation: c.formation, players: [...new Set(c.ids.filter(Boolean))], groups };
+            result.composition = { id: c.messageId, compoAt: c.at, formation: c.formation, players: [...new Set(c.ids.filter(Boolean))], groups };
             const saved = getSession(guild.id, team, date)?.voice;
             if (saved && saved.messageId === c.messageId && saved.compoAt === c.at) {
                 try { await readable(guild, saved.channelId, member); result.voice = saved; }
@@ -250,6 +250,42 @@ function maybeOpenScheduled(guildId, actor, now=Date.now()) {
     }
     return opened;
 }
+// Archivage automatique opt-in. Une erreur de lecture laisse la session ouverte.
+const archiveAttempts = new Map();
+async function maybeAutoArchive(guild, actor, now=Date.now()) {
+    if(!guild.available||!guild.members.me||!guild.client.isReady())return 0;
+    const {canAutoArchive}=require('./oneTouch');
+    const stamp=local(now);
+    let count=0;
+    for(const t of systems(guild.id)) {
+        const {key}=resolveTeam(guild.id,String(t.id));
+        const cfg=config(guild.id,key), rec=getSession(guild.id,key,stamp.date);
+        if(!cfg.autoArchive||!rec||rec.closedAt||stamp.time<cfg.end)continue;
+        if(!sameDayCompo(guild.id,key,stamp.date)||declarations(guild.id,key,stamp.date).some(d=>d.status==='pending'))continue;
+        const polls=mvpSummary(guild.id,key,stamp.date);
+        if(!polls.length||polls.some(p=>!p.closed))continue;
+        const attemptKey=guild.id+':'+key+':'+stamp.date;
+        if(archiveAttempts.has(attemptKey)&&now-archiveAttempts.get(attemptKey)<300000)continue;
+        archiveAttempts.set(attemptKey,now);
+        for(const [k,v] of archiveAttempts)if(now-v>86400000)archiveAttempts.delete(k);
+        try {
+            const report=await collect(guild,t,key,stamp.date,guild.members.me,now);
+            const fresh=config(guild.id,key), c=sameDayCompo(guild.id,key,stamp.date);
+            // Revalider après les appels réseau. Ne pas clôturer une version de composition remplacée.
+            if(local().date!==stamp.date||local().time<fresh.end||!canAutoArchive(report,fresh)||
+                !c||c.messageId!==report.composition.id||c.at!==report.composition.compoAt||
+                declarations(guild.id,key,stamp.date).some(d=>d.status==='pending'))continue;
+            const currentPolls=mvpSummary(guild.id,key,stamp.date);
+            if(!currentPolls.length||currentPolls.some(p=>!p.closed)||
+                JSON.stringify(currentPolls)!==JSON.stringify(report.mvp))continue;
+            if(fresh.voiceChannel&&report.voice?.channelId!==fresh.voiceChannel)continue;
+            close(guild.id,key,stamp.date,actor,report);
+            require('./primeAudit').log(guild.id,actor,'session.autoArchive',key,{date:stamp.date});
+            count++;
+        }catch(error){console.error('[SESSION][ARCHIVE]',guild.id,key,error.message);}
+    }
+    return count;
+}
 let running = false;
 let timer;
 function start(client) {
@@ -273,6 +309,7 @@ function start(client) {
                             saveVoice(guild.id, record.team, record.date, snap, true);
                         } catch (error) { console.error('[SESSION][VOICE]', guild.id, record.team, error.message); }
                     }
+                    await maybeAutoArchive(guild,client.user.id,timestamp);
                 } catch (error) { console.error('[SESSION][VOICE]', guild.id, error.message); }
             }
         } finally { running = false; }
@@ -281,4 +318,4 @@ function start(client) {
     timer = setInterval(() => tick().catch(console.error), 60_000);
     timer.unref?.();
 }
-module.exports = { local, dateKey, clock, resolveTeam, state, config, configure, getSession, open, sameDayCompo, classify, voiceSnapshot, saveVoice, declare, declarations, decide, collect, close, start, getDraft, saveDraft, clearDraft, history, archiveComposition, maybeOpenScheduled };
+module.exports = { local, dateKey, clock, resolveTeam, state, config, configure, getSession, open, sameDayCompo, classify, voiceSnapshot, saveVoice, declare, declarations, decide, collect, close, start, getDraft, saveDraft, clearDraft, history, archiveComposition, maybeOpenScheduled, maybeAutoArchive };

@@ -215,7 +215,7 @@ function assignPlayer(ids, position, id) {
 }
 
 async function editSession(i, options) {
-    const { team, formation, existing, photo, roleId, mentionId, everyone, copy, targetChannel } = options;
+    const { team, formation, existing, photo, roleId, mentionId, everyone, copy, targetChannel, availabilityHint } = options;
     const baseline = store.get(i.guildId).compos[team];
     const posts = m.formations[formation].split(' ');
     const ids = lineupFor(formation, existing || copy);
@@ -262,7 +262,7 @@ async function editSession(i, options) {
                     new ButtonBuilder().setCustomId(prefix + 'cancel').setLabel('Annuler').setStyle(ButtonStyle.Danger)
                 );
                 return {
-                    embeds: [embed(title, `${description}\n\n**${ids.filter(Boolean).length}/${posts.length} joueurs**\nChoisis un poste directement. Sélectionner un joueur déjà placé échange les deux postes.${note ? '\n' + note : ''}`)],
+                    embeds: [embed(title, `${description}\n\n**${ids.filter(Boolean).length}/${posts.length} joueurs**\nChoisis un poste directement. Sélectionner un joueur déjà placé échange les deux postes.${availabilityHint ? '\n\n**Disponibilités (instantané)**\n' + String(availabilityHint).slice(0,1000) : ''}${note ? '\n' + note : ''}`)],
                     components: [
                         new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
                             .setCustomId(prefix + 'position').setPlaceholder('Accéder directement à un poste')

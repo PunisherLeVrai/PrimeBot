@@ -131,7 +131,7 @@ function controls(p, guild) {
             new ButtonBuilder().setCustomId(`mvp3:withdraw:${p.id}`).setLabel('Annuler mon vote').setStyle(ButtonStyle.Secondary))
     ];
 }
-async function launch(i, candidates, team, duration) {
+async function launch(i, candidates, team, duration, {singleDay=null}={}) {
     const cfg = store.get(i.guildId).config;
     if (!Number.isInteger(duration) || duration < 1 || duration > 1440)
         throw Error('Durée invalide (1 à 1440 minutes).');
@@ -146,7 +146,16 @@ async function launch(i, candidates, team, duration) {
     if (!channel?.isTextBased() || typeof channel.send !== 'function' || !channel.permissionsFor(i.member)?.has('ViewChannel') || !channel.permissionsFor(i.member)?.has('SendMessages'))
         throw Error('Salon de vote invalide.');
     const p = { id: i.id, team, candidates, names: Object.fromEntries(candidates.map(id => [id, i.guild.members.cache.get(id)?.displayName || id])), votes: {}, started: Date.now(), ends: Date.now() + duration * 60000, channel: channel.id, voterRole: cfg.voterRole || null, resultChannel: cfg.resultChannel || null, rewardRole: cfg.rewardRole || null };
-    store.change(i.guildId, g => { g.polls[p.id] = p; });
+    // La réservation du scrutin se fait synchroniquement, après les appels réseau.
+    // Les lancements rapides concurrents ne peuvent donc pas créer deux votes pour la même soirée.
+    store.change(i.guildId, g => {
+        if(singleDay){
+            const session=require('./sessionCenter');
+            if(session.local().date!==singleDay||session.getSession(i.guildId,team,singleDay)?.closedAt)throw Error('Session terminée ou date changée.');
+            if(Object.values(g.polls||{}).some(p=>String(p.team)===String(team)&&Number.isFinite(p.started)&&session.local(p.started).date===singleDay))throw Error('Un scrutin existe déjà pour cette journée.');
+        }
+        g.polls[p.id] = p;
+    });
     try {
         const msg = await channel.send({ embeds: [card(p)], components: controls(p), allowedMentions: quiet, nonce: p.id, enforceNonce: true });
         store.change(i.guildId, g => { g.polls[p.id].message = msg.id; });

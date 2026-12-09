@@ -6,7 +6,7 @@ const DAYS = ['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche']
 function systems(guildId) {
   const cfg = getGuildConfig(guildId) || {};
   const list = Array.isArray(cfg.disponibilites) ? cfg.disponibilites : [];
-  return list.length ? list : [{ id: 'default', nom: 'Équipe par défaut', disposChannelId: cfg.disposChannelId, playerRoleIds: cfg.playerRoleIds || [], dispoMessageIds: cfg.dispoMessageIds || [] }];
+  return list.length ? list : [{ id: 'default', nom: 'Équipe par défaut', disposChannelId: cfg.disposChannelId, playerRoleIds: cfg.playerRoleIds || [], dispoMessageIds: cfg.dispoMessageIds || [], automations: cfg.automations || {} }];
 }
 function getSystem(guildId, id) { return systems(guildId).find(s => String(s.id) === String(id)); }
 async function missingPlayers(guild, system, day) {

@@ -2,12 +2,13 @@
 // Les panneaux publics ne contiennent jamais de données personnelles.
 const { createHash } = require('node:crypto');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
-    ChannelSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle,
+    ChannelSelectMenuBuilder, RoleSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle,
     MessageFlags, PermissionFlagsBits } = require('discord.js');
 const { authorized, reject } = require('./staffTools');
 const { embed, safe } = require('./primeTheme');
 const { systems } = require('./primeReminder');
 const session = require('./sessionCenter');
+const oneTouch = require('./oneTouch');
 const store = require('./mvpStore');
 const { log } = require('./primeAudit');
 const { getGuildConfig } = require('./guildConfig');
@@ -56,16 +57,52 @@ function playerLanding() {
     return payload('PRIMEBOT • ESPACE JOUEUR','Clique pour consulter tes informations personnelles, ta convocation ou déclarer un retard. Les réponses restent privées.',
         [row(button('player','Ouvrir mon espace',ButtonStyle.Primary))]);
 }
+// Un lien direct n'est affiché que si le salon est déjà connu et visible par le joueur.
+function cachedMessageLink(i,channelId,messageId) {
+    if(!/^\d{17,20}$/.test(String(channelId))||!/^\d{17,20}$/.test(String(messageId)))return null;
+    const c=i.guild?.channels?.cache?.get(channelId);
+    if(!c||String(c.guildId)!==String(i.guildId)||c.isThread?.()||!c.permissionsFor(i.member)?.has(PermissionFlagsBits.ViewChannel)||!c.permissionsFor(i.member)?.has(PermissionFlagsBits.ReadMessageHistory))return null;
+    return 'https://discord.com/channels/'+i.guildId+'/'+channelId+'/'+messageId;
+}
 function playerHome(i,t) {
-    return payload('ESPACE JOUEUR', '**'+heading(t)+'**\n'+session.local().date+'\nChoisis une action. Seules tes informations sont affichées.',[
-        row(button(id('p','availability',t),'Mes disponibilités',ButtonStyle.Primary),button(id('p','compo',t),'Ma convocation',ButtonStyle.Primary)),
-        row(button(id('p','declare',t,'retard'),'Déclarer un retard'),button(id('p','declare',t,'absence'),'Déclarer une absence')),
-        row(button(id('p','declare',t,'prolongee'),'Absence prolongée'),button(id('p','declare',t,'depart'),'Départ anticipé')),
-        row(button(id('p','profile',t),'Mon profil & statistiques'),button(id('p','myDeclarations',t),'Mes déclarations')),
+    const date=session.local().date,day=(new Date(date+'T12:00:00Z').getUTCDay()+6)%7;
+    const url=cachedMessageLink(i,t.disposChannelId,t.dispoMessageIds?.[day]);
+    return payload('MON ESPACE','**'+heading(t)+'** • '+date+'\nRéponds aux disponibilités et aux convocations sur les publications officielles.',[
+        row(url?link(url,'Répondre aux disponibilités'):button(id('p','availability',t),'Mes disponibilités',ButtonStyle.Primary),button(id('p','compo',t),'Ma convocation',ButtonStyle.Primary)),
+        row(button(id('p','declareMenu',t),'Signaler un retard ou une absence'),button(id('p','profile',t),'Mon profil')),
         row(button('p:teams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'p').length<2),button(id('p','home',t),'Actualiser'))
     ]);
 }
+function declarationMenu(t) {
+    return payload('SIGNALER UNE INDISPONIBILITÉ','Choisis le motif. La déclaration reste privée, sans changement automatique de sanction.',[
+        row(button(id('p','declare',t,'retard'),'Retard'),button(id('p','declare',t,'absence'),'Absence exceptionnelle')),
+        row(button(id('p','declare',t,'prolongee'),'Absence prolongée'),button(id('p','declare',t,'depart'),'Départ anticipé')),
+        row(button(id('p','myDeclarations',t),'Mes déclarations'),button(id('p','home',t),'Retour'))
+    ]);
+}
 function staffHome(i,t,note='') {
+    const k=key(i,t),stamp=session.local(),date=stamp.date,cfg=session.config(i.guildId,k);
+    const rec=session.getSession(i.guildId,k,date),c=session.sameDayCompo(i.guildId,k,date);
+    const pending=session.declarations(i.guildId,k,date).filter(d=>d.status==='pending').length;
+    const data=store.get(i.guildId);
+    const polls=Object.values(data.polls||{}).filter(p=>String(p.team)===k&&Number.isFinite(p.started)&&session.local(p.started).date===date);
+    const day=(new Date(date+'T12:00:00Z').getUTCDay()+6)%7+1;
+    const plan=oneTouch.stage({time:stamp.time,day,cfg,record:rec,composition:c,pending,polls,mvpEnabled:data.config?.enabled!==false,checkpoint:oneTouch.checkTime(t)});
+    const args=plan.action==='declarations'?[date,0]:['open','close','report'].includes(plan.action)?[date]:[];
+    const lines=['**'+heading(t)+' • '+date+' • '+stamp.time+'**','',
+        '**'+plan.title+'**',plan.description,'',
+        'Session : '+(rec?.closedAt?'archivée':rec?'ouverte':'non ouverte'),
+        'Composition : '+(c?c.ids.filter(Boolean).length+'/11 joueurs':'non publiée aujourd’hui'),
+        'Déclarations à traiter : '+pending,
+        note?'\n'+safe(note,350):'',
+        '\nAction conseillée selon l’heure et les données enregistrées. Actualise pour la recalculer.'];
+    return payload('PRIMEBOT • MA SOIRÉE',lines.join('\n'),[
+        row(button(id('s',plan.action,t,...args),plan.label,ButtonStyle.Primary)),
+        row(button(id('s','details',t),'Toutes les actions'),button(id('s','declarations',t,date,0),'Retards & absences'+(pending?' ('+pending+')':'')),button(id('s','home',t),'Actualiser')),
+        row(button('s:teams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'s').length<2),button('s:main','Accueil PRIME'))
+    ]);
+}
+function staffDetails(i,t,note='') {
     const k=key(i,t),date=session.local().date,cfg=session.config(i.guildId,k);
     const rec=session.getSession(i.guildId,k,date), c=session.sameDayCompo(i.guildId,k,date);
     const pending=session.declarations(i.guildId,k,date).filter(d=>d.status==='pending').length;
@@ -79,11 +116,11 @@ function staffHome(i,t,note='') {
         note?'\n'+safe(note,350):'',
         '\nLes données live sont lues à la demande via Bilan / Convocations.'];
     return payload('PRIMEBOT • SESSION DU JOUR',lines.join('\n'),[
-        row(button(id('s','availability',t),'Disponibilités',ButtonStyle.Primary),button(id('s','compo',t),'Composition',ButtonStyle.Primary),button(id('s','convocations',t),'Convocations'),button(id('s','voice',t),'Contrôle vocal',ButtonStyle.Secondary,!rec||Boolean(rec.closedAt))),
+        row(button(id('s','availability',t),'Disponibilités',ButtonStyle.Primary),button(id('s','quickCompo',t),'Composition',ButtonStyle.Primary),button(id('s','convocations',t),'Convocations'),button(id('s','voice',t),'Contrôle vocal',ButtonStyle.Secondary,!rec||Boolean(rec.closedAt))),
         row(button(id('s','declarations',t,date,0),'Retards & absences'),button(id('s','mvp',t),'MVP'),button(id('s','report',t,date),'Bilan du jour')),
         row(button(id('s','open',t,date),'Ouvrir',ButtonStyle.Success,Boolean(rec)),button(id('s','close',t,date),'Terminer',ButtonStyle.Danger,!rec||Boolean(rec.closedAt)),button(id('s','home',t),'Actualiser')),
         row(button('s:teams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'s').length<2),button(id('s','week',t),'Vue semaine'),button(id('s','settings',t),'Réglages',ButtonStyle.Secondary,!admin(i))),
-        row(button('s:archive:'+token(t.id),'Bilans archivés'),button('s:main','Accueil PRIME'))
+        row(button('s:archive:'+token(t.id),'Bilans archivés'),button(id('s','pendingSessions',t),'Sessions à terminer'),button(id('s','home',t),'Ma soirée'))
     ]);
 }
 function teamPicker(i,scope,page) {
@@ -178,10 +215,12 @@ function settingsPayload(i,t){
     const cfg=session.config(i.guildId,key(i,t));
     return payload('SESSION • RÉGLAGES',heading(t)+'\nValidation : '+cfg.confirm+'\nRendez-vous : '+cfg.meeting+'\nFin : '+cfg.end+'\nSalon vocal : '+(cfg.voiceChannel?'<#'+cfg.voiceChannel+'>':'Non configuré')+'\nContrôle vocal automatique : '+(cfg.auto?'ON':'OFF')+
         '\nOuverture automatique : '+(cfg.autoOpen?'ON':'OFF')+(cfg.autoOpen?' ('+cfg.openTime+' · jours '+cfg.openDays.join(', ')+')':'')+
+        '\nArchivage automatique : '+(cfg.autoArchive?'ON':'OFF')+
         '\nLes horaires utilisent Europe/Paris. Les compositions existantes ne sont pas modifiées.',[
         row(new ChannelSelectMenuBuilder().setCustomId(prefix+id('s','setVoice',t)).setPlaceholder('Choisir le salon vocal').setChannelTypes(ChannelType.GuildVoice).setMinValues(1).setMaxValues(1)),
         row(button(id('s','hours',t),'Modifier les horaires'),button(id('s','toggleVoice',t),cfg.auto?'Désactiver contrôle auto':'Activer contrôle auto')),
-        row(button(id('s','schedule',t),'Ouverture automatique'),button(id('s','home',t),'Retour session'))
+        row(button(id('s','schedule',t),'Ouverture automatique'),button(id('s','archiveToggle',t),cfg.autoArchive?'Désactiver archivage auto':'Activer archivage auto')),
+        row(button('s:clubHome','Mon club'),button(id('s','home',t),'Retour session'))
     ]);
 }
 function hoursModal(i,t) {
@@ -215,18 +254,133 @@ function archivePayload(i,t){
     rows.push(backStaff(t));
     return payload('BILANS ARCHIVÉS','Choisis une des 25 dernières sessions clôturées.',rows);
 }
+function clubPayload(i,t){
+    const a=admin(i);
+    return payload('MON CLUB','**'+heading(t)+'**\nParamètres de session par équipe. Le MVP reste configuré pour le serveur entier. Les autres paramètres ouvrent les assistants existants.',[
+        row(button(id('s','settings',t),'Sessions & horaires',ButtonStyle.Primary,!a),button(id('s','mvpSettings',t),'MVP',ButtonStyle.Secondary,!a)),
+        row(new ButtonBuilder().setCustomId('fluid:setup').setLabel('Rôles, équipes & automations').setStyle(ButtonStyle.Secondary).setDisabled(!a)),
+        row(button('s:clubTeams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'s').length<2),button('s:main','Accueil PRIME'))
+    ]);
+}
+function clubTeamPicker(i,page){
+    const list=eligible(i,'s'),max=Math.max(0,Math.ceil(list.length/25)-1);
+    if(!list.length||!Number.isInteger(page)||page<0||page>max)throw Error('Page invalide.');
+    return payload('MON CLUB • ÉQUIPES','Page '+(page+1)+'/'+(max+1),[
+        row(select('s:clubChoose','Équipe',list.slice(page*25,(page+1)*25).map(t=>({label:heading(t),value:token(t.id)})))),
+        row(button('s:clubTeams:'+(page-1),'Précédent',ButtonStyle.Secondary,page===0),button('s:clubTeams:'+(page+1),'Suivant',ButtonStyle.Secondary,page===max),button('s:clubHome','Retour'))
+    ]);
+}
+function mvpSettings(i,t,view='main'){
+    if(!admin(i))throw Error('Administrateur requis.');
+    const cfg=store.get(i.guildId).config||{};
+    const text='Module : '+(cfg.enabled===false?'OFF':'ON')+'\nDurée : '+(cfg.duration||30)+' min\nSalon des votes : '+(cfg.voteChannel?'<#'+cfg.voteChannel+'>':'Non défini')+
+        '\nSalon des résultats : '+(cfg.resultChannel?'<#'+cfg.resultChannel+'>':'Salon de vote')+
+        '\nRôle votants : '+(cfg.voterRole?'<@&'+cfg.voterRole+'>':'Candidats')+
+        '\nRôle récompense : '+(cfg.rewardRole?'<@&'+cfg.rewardRole+'>':'Aucun');
+    const back=row(button(id('s','mvpSettings',t),'Retour MVP'),button('s:clubHome','Mon club'));
+    if(view==='channels')return payload('MVP • SALONS',text,[
+        row(new ChannelSelectMenuBuilder().setCustomId(prefix+id('s','mvpChannel',t,'voteChannel')).setPlaceholder('Salon des votes').setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1)),
+        row(new ChannelSelectMenuBuilder().setCustomId(prefix+id('s','mvpChannel',t,'resultChannel')).setPlaceholder('Salon des résultats').setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1)),
+        back
+    ]);
+    if(view==='roles')return payload('MVP • RÔLES',text,[
+        row(new RoleSelectMenuBuilder().setCustomId(prefix+id('s','mvpRole',t,'voterRole')).setPlaceholder('Rôle autorisé à voter').setMinValues(1).setMaxValues(1)),
+        row(new RoleSelectMenuBuilder().setCustomId(prefix+id('s','mvpRole',t,'rewardRole')).setPlaceholder('Rôle de récompense').setMinValues(1).setMaxValues(1)),
+        back
+    ]);
+    return payload('MVP • CONFIGURATION DU SERVEUR',text,[
+        row(button(id('s','mvpToggle',t),cfg.enabled===false?'Activer':'Désactiver'),button(id('s','mvpDuration',t),'Durée du vote')),
+        row(button(id('s','mvpSettings',t,'channels'),'Choisir les salons'),button(id('s','mvpSettings',t,'roles'),'Choisir les rôles')),
+        row(button('s:clubHome','Mon club'),button(id('s','home',t),'Ma soirée'))
+    ]);
+}
+function pendingSessions(i,t){
+    const today=session.local().date,k=key(i,t);
+    const records=Object.values(session.state(i.guildId).sessions||{}).filter(r=>r.team===k&&!r.closedAt&&r.date<today).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,25);
+    const rows=records.length?[row(select(id('s','pendingSelect',t),'Choisir une session passée',records.map(r=>({label:r.date,value:r.date}))))]:[];
+    rows.push(backStaff(t));
+    return payload('SESSIONS À TERMINER',records.length?'Les disponibilités historiques ne seront pas relues depuis les messages hebdomadaires. Vérifie le bilan avant toute clôture.':'Aucune ancienne session ouverte.',rows);
+}
 function isStaffAction(i,action){
     if(!authorized(i))throw Error('Accès réservé au staff.');
-    if(['settings','setVoice','hours','saveHours','toggleVoice','schedule','saveSchedule'].includes(action)&&!admin(i))throw Error('Administrateur requis.');
+    if(['settings','setVoice','hours','saveHours','toggleVoice','schedule','saveSchedule','archiveToggle','archiveEnable','mvpSettings','mvpToggle','mvpDuration','mvpSaveDuration','mvpChannel','mvpRole'].includes(action)&&!admin(i))throw Error('Administrateur requis.');
 }
 async function staffAction(i,t,action,args){
     const k=key(i,t),date=session.local().date;
     if(action==='home')return i.update(staffHome(i,t));
-    if(['availability','compo','mvp','week'].includes(action)){
-        const view={availability:'dispo',compo:'compositions',mvp:'mvp',week:'session'}[action];
+    if(action==='details')return i.update(staffDetails(i,t));
+    if(['availability','compo','quickCompo','quickMvp','mvp','week'].includes(action)){
+        const view={availability:'dispo',compo:'compositions',quickCompo:'quickCompo',quickMvp:'quickMvp',mvp:'mvp',week:'session'}[action];
         return require('./fluidity').openAssistant(i,view,String(t.id));
     }
     if(action==='settings')return i.update(settingsPayload(i,t));
+    if(action==='archiveToggle'){
+        const cfg=session.config(i.guildId,k);
+        if(cfg.autoArchive){
+            session.configure(i.guildId,k,{autoArchive:false});
+            log(i.guildId,i.user.id,'session.config',k,{});
+            return i.update(settingsPayload(i,t));
+        }
+        return i.update(payload('ARCHIVAGE AUTOMATIQUE','Après l’heure de fin, PrimeBot pourra clôturer la session du jour uniquement si le bilan est vérifié, les MVP sont publiés et aucune déclaration ne reste en attente. Un contrôle vocal est requis si un salon vocal est configuré. Cette option ne lance pas de MVP automatiquement.',[
+            row(button(id('s','archiveEnable',t),'Activer',ButtonStyle.Success),button(id('s','settings',t),'Annuler'))
+        ]));
+    }
+    if(action==='archiveEnable'){
+        session.configure(i.guildId,k,{autoArchive:true});
+        log(i.guildId,i.user.id,'session.config',k,{});
+        return i.update(settingsPayload(i,t));
+    }
+    if(action==='mvpSettings')return i.update(mvpSettings(i,t,args[0]));
+    if(action==='mvpToggle'){
+        store.change(i.guildId,g=>{g.config.enabled=g.config.enabled===false;});
+        log(i.guildId,i.user.id,'config.mvp',i.guildId,{});
+        return i.update(mvpSettings(i,t));
+    }
+    if(action==='mvpDuration'){
+        const cfg=store.get(i.guildId).config;
+        return i.showModal(new ModalBuilder().setCustomId(prefix+id('s','mvpSaveDuration',t)).setTitle('Durée du MVP').addComponents(input('duration','Durée en minutes (1-1440)',TextInputStyle.Short,true,4,String(cfg.duration||30))));
+    }
+    if(action==='mvpSaveDuration'){
+        if(!i.isModalSubmit?.()||!i.isFromMessage?.())throw Error('Formulaire requis.');
+        const value=i.fields.getTextInputValue('duration').trim();
+        if(!/^\d+$/.test(value)||Number(value)<1||Number(value)>1440)throw Error('Durée invalide.');
+        store.change(i.guildId,g=>{g.config.duration=Number(value);});
+        log(i.guildId,i.user.id,'config.mvp',i.guildId,{});
+        return i.update(mvpSettings(i,t));
+    }
+    if(action==='mvpChannel'||action==='mvpRole'){
+        await i.deferUpdate();
+        const field=args[0],value=i.values?.[0];
+        if(!value)throw Error('Sélection manquante.');
+        if(action==='mvpChannel'){
+            if(!['voteChannel','resultChannel'].includes(field))throw Error('Paramètre invalide.');
+            const c=await accessible(i,value);
+            if(c.type!==ChannelType.GuildText||!i.guild.members.me||![PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.ReadMessageHistory].every(p=>c.permissionsFor(i.guild.members.me)?.has(p)))throw Error('Salon incompatible avec le MVP ou permissions du bot insuffisantes.');
+        }else{
+            if(!['voterRole','rewardRole'].includes(field)||value===i.guildId)throw Error('Rôle invalide.');
+            const role=await i.guild.roles.fetch(value);
+            if(!role||String(role.guild.id)!==String(i.guildId))throw Error('Rôle introuvable.');
+            if(field==='rewardRole'&&!require('./mvp').safeReward(i.guild,role))throw Error('Le rôle récompense doit être non privilégié et modifiable par PrimeBot.');
+        }
+        store.change(i.guildId,g=>{g.config[field]=value;});
+        log(i.guildId,i.user.id,'config.mvp',i.guildId,{});
+        return i.editReply(mvpSettings(i,t,action==='mvpChannel'?'channels':'roles'));
+    }
+    if(action==='pendingSessions')return i.update(pendingSessions(i,t));
+    if(action==='pendingSelect'){
+        const target=session.dateKey(i.values[0]);
+        if(target>=date||!session.getSession(i.guildId,k,target)||session.getSession(i.guildId,k,target).closedAt)throw Error('Session introuvable.');
+        await i.deferUpdate();
+        const p=await require('../commands/session').reportPayload(i,t,k,target);
+        return i.editReply({...p,components:[row(button(id('s','pendingClose',t,target),'Confirmer la clôture',ButtonStyle.Danger),button(id('s','pendingSessions',t),'Retour'))]});
+    }
+    if(action==='pendingClose'){
+        const target=session.dateKey(args[0]);
+        if(target>=date)throw Error('Date invalide.');
+        await i.deferUpdate();
+        const p=await require('../commands/session').closeSession(i,t,k,target);
+        return i.editReply({...p,components:[backStaff(t)]});
+    }
     if(action==='hours')return i.showModal(hoursModal(i,t));
     if(action==='schedule')return i.showModal(scheduleModal(i,t));
     if(action==='setVoice'){
@@ -326,9 +480,18 @@ async function handle(i){
         if(!i.inGuild())throw Error('Ce panneau fonctionne uniquement sur un serveur.');
         const [,scope,action,tok,...args]=i.customId.split(':');
         if(scope==='player'||scope==='staff'){await open(i,scope==='staff'?'s':'p');return true;}
+        if(scope==='club'){
+            if(!authorized(i))throw Error('Accès réservé au staff.');
+            const t=preferred(i,'s');
+            if(!t)throw Error('Aucune équipe configurée.');
+            await i.reply({...clubPayload(i,t),flags:ephemeral});return true;
+        }
         if(!['s','p'].includes(scope))throw Error('Panneau inconnu.');
         if(scope==='s')isStaffAction(i,action);
         if(action==='main'&&scope==='s'){await i.update(require('./fluidity').homePayload());return true;}
+        if(action==='clubHome'&&scope==='s'){await i.update(clubPayload(i,preferred(i,'s')));return true;}
+        if(action==='clubTeams'&&scope==='s'){await i.update(clubTeamPicker(i,Number(tok)));return true;}
+        if(action==='clubChoose'&&scope==='s'){const t=resolve(i,'s',i.values[0]);remember(i,'s',t);await i.update(clubPayload(i,t));return true;}
         if(action==='teams'){await i.update(teamPicker(i,scope,Number(tok)));return true;}
         if(action==='choose'){
             const t=resolve(i,scope,i.values[0]);
@@ -338,6 +501,7 @@ async function handle(i){
         const t=resolve(i,scope,tok);
         if(scope==='s'){await staffAction(i,t,action,args);return true;}
         if(action==='home'){await i.update(playerHome(i,t));return true;}
+        if(action==='declareMenu'){await i.update(declarationMenu(t));return true;}
         if(action==='declare'){await i.showModal(declarationModal(t,args[0]));return true;}
         if(action==='submit'){
             if(!i.isModalSubmit?.())throw Error('Formulaire requis.');
@@ -361,4 +525,4 @@ async function handle(i){
     }
     return true;
 }
-module.exports={open,handle,playerLanding,eligible,preferred,remember,token,roleMember,staffHome,playerHome,teamPicker};
+module.exports={open,handle,playerLanding,eligible,preferred,remember,token,roleMember,staffHome,playerHome,teamPicker,staffDetails,clubPayload};

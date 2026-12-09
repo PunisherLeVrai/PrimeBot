@@ -30,11 +30,10 @@ function today() {
 }
 function home() {
     return {
-        embeds: [embed('PRIME CENTER • SIMPLICITY', 'Le centre de commande du staff.\nChoisis une rubrique pour ouvrir ton propre assistant. Les données internes et confirmations restent privées.\n\nLes boutons de cet accueil restent utilisables après redémarrage.')],
+        embeds: [embed('PRIME CENTER • ONE TOUCH', 'Le centre de commande du staff.\nChoisis une rubrique pour ouvrir ton propre assistant. Les données internes et confirmations restent privées.\n\nLes boutons de cet accueil restent utilisables après redémarrage.')],
         components: [
-            row(button('simp:staff', 'Session du jour', ButtonStyle.Primary), button('fluid:mvp', 'MVP', ButtonStyle.Primary)),
-            row(button('fluid:roster', 'Effectif, pseudos & discipline'), button('fluid:setup', 'Configuration')),
-            row(button('fluid:system', 'État du bot & outils'), button('fluid:control', 'Journal staff'), button('fluid:help', 'Aide'))
+            row(button('simp:staff', 'Ma soirée', ButtonStyle.Primary), button('fluid:roster', 'Mon effectif')),
+            row(button('simp:club', 'Mon club'), button('fluid:system', 'Administration'))
         ], allowedMentions: quiet
     };
 }
@@ -158,7 +157,45 @@ async function assistant(i, initialView, initialTeam) {
         }
         return { embeds: [embed(title, description + (note ? `\n\n${safe(note, 350)}` : '')).setTimestamp()], components, allowedMentions: quiet };
     }
-    if(initialView==='dispo') {
+    if(initialView==='quickCompo') {
+        // Le dernier salon et la dernière formation sont des préférences, jamais une composition préremplie.
+        await i.deferReply({flags:ephemeral});
+        const previous=getCompo(i.guildId,key());
+        const defaults=require('./oneTouch').compositionDefaults(previous,mvp.formations);
+        state.formation=defaults.formation; state.channel=defaults.channel;
+        let note='';
+        try {
+            if(!state.formation||!state.channel)throw Error('Choisis la formation et le salon pour la première publication.');
+            const channel=await checkedChannel(i,state.channel,true);
+            const session=require('./sessionCenter'),current=session.sameDayCompo(i.guildId,key(),session.local().date);
+            // Ne pas republier une composition existante ; ouvrir son éditeur.
+            if(current&&(current.messageId!==previous.messageId||current.at!==previous.at))throw Error('La composition a changé. Réessaie.');
+            let availabilityHint='Disponibilités non vérifiées.';
+            try {
+                const team=currentTeam();
+                await checkedChannel(i,team.disposChannelId);
+                const r=await liveStatus(i.guild,team,state.day);
+                availabilityHint=r.yes.length+' joueur(s) disponibles : '+mentionList(r.yes,20);
+            } catch {}
+            if(JSON.stringify(getCompo(i.guildId,key()))!==JSON.stringify(previous))throw Error('La composition a changé. Réessaie.');
+            await require('../commands/compo').editSession(i,{team:key(),formation:state.formation,targetChannel:channel,existing:current||undefined,roleId:previous?.roleId,availabilityHint});
+            return;
+        }catch(error){note=String(error.message);go('formation');await i.editReply(payload(note));}
+    } else if(initialView==='quickMvp') {
+        await i.deferReply({flags:ephemeral});
+        const session=require('./sessionCenter'),date=session.local().date;
+        const c=session.sameDayCompo(i.guildId,key(),date);
+        const pollsForDay=Object.values(store.get(i.guildId).polls||{}).filter(p=>String(p.team)===key()&&Number.isFinite(p.started)&&session.local(p.started).date===date);
+        if(pollsForDay.length){go('mvp');await i.editReply(payload('Un scrutin existe déjà pour cette date.'));}
+        else if(!c){go('mvp');await i.editReply(payload('Aucune composition du jour vérifiée.'));}
+        else {
+            try{
+                await checkedChannel(i,c.channelId);
+                state.candidates=[...new Set(c.ids.filter(Boolean))];state.source='compo';
+                state.quickDate=date;go('newMvp');await i.editReply(payload());
+            }catch(error){go('mvp');await i.editReply(payload(String(error.message)));}
+        }
+    } else if(initialView==='dispo') {
         await i.deferReply({flags:ephemeral});
         let note='';
         try { const system=currentTeam(); await checkedChannel(i,system.disposChannelId); state.preview=await liveStatus(i.guild,system,state.day); } catch(error) { note=String(error.message); }
@@ -220,8 +257,9 @@ async function assistant(i, initialView, initialTeam) {
             } else if (action === 'newCompo' || action === 'copyCompo') {
                 const previous = getCompo(i.guildId, key());
                 state.copy = action === 'copyCompo';
-                state.formation = state.copy ? previous?.formation : null;
-                state.channel = state.copy ? previous?.channelId : null;
+                const defaults=require('./oneTouch').compositionDefaults(previous,mvp.formations);
+                state.formation = defaults.formation;
+                state.channel = defaults.channel;
                 go('formation');
             } else if (action === 'formation0' || action === 'formation1') {
                 if (!Object.hasOwn(mvp.formations, selected)) throw Error('Formation invalide.'); state.formation = selected;
@@ -244,7 +282,7 @@ async function assistant(i, initialView, initialTeam) {
                 if (!p) throw Error('Scrutin terminé ou introuvable.');
                 await c.followUp({ embeds: [mvp.liveReport(p)], components: mvp.reportControls(p), flags: ephemeral, allowedMentions: quiet }); return;
             } else if (action === 'newMvp') {
-                go('newMvp'); state.source = 'compo'; state.candidates = getCompo(i.guildId, key())?.ids.filter(Boolean) || []; state.duration = store.get(i.guildId).config.duration || 30;
+                go('newMvp'); state.quickDate=null; state.source = 'compo'; state.candidates = getCompo(i.guildId, key())?.ids.filter(Boolean) || []; state.duration = store.get(i.guildId).config.duration || 30;
             } else if (action === 'source') {
                 if (!['compo','manuel','role'].includes(selected)) throw Error('Source invalide.');
                 state.source = selected; state.candidates = selected === 'compo' ? getCompo(i.guildId, key())?.ids.filter(Boolean) || [] : [];
@@ -259,9 +297,15 @@ async function assistant(i, initialView, initialTeam) {
                 const cfg = store.get(i.guildId).config;
                 if (!cfg.voteChannel) throw Error('Configure un salon de votes avant de publier depuis PRIME.');
                 await checkedChannel(c, cfg.voteChannel, true);
+                if(state.quickDate) {
+                    const session=require('./sessionCenter');
+                    if(session.local().date!==state.quickDate||session.getSession(i.guildId,key(),state.quickDate)?.closedAt)throw Error('Session terminée ou date changée.');
+                    if(Object.values(store.get(i.guildId).polls||{}).some(p=>String(p.team)===key()&&Number.isFinite(p.started)&&session.local(p.started).date===state.quickDate))throw Error('Un scrutin existe déjà aujourd’hui.');
+                    if(state.source==='compo'&&!session.sameDayCompo(i.guildId,key(),state.quickDate))throw Error('Composition du jour introuvable.');
+                }
                 const current = state.source === 'compo' ? getCompo(i.guildId, key())?.ids.filter(Boolean) || [] : state.candidates;
                 if (JSON.stringify(current) !== JSON.stringify(state.candidates)) throw Error('La composition a changé. Relance le choix des candidats.');
-                const url = await mvp.launch(c, current, key(), state.duration);
+                const url = await mvp.launch(c, current, key(), state.duration, {singleDay:state.quickDate||null});
                 go('mvp'); await c.editReply(payload(`Scrutin publié : ${url}`)); return;
             } else throw Error('Action inconnue.');
             await c.editReply(payload());
@@ -292,7 +336,7 @@ async function handle(i) {
     else if (action === 'roster') await require('../commands/prime').openTools(i);
     else if (action === 'setup') await require('../commands/setup').execute(i, { privateMode: true });
     else if (action === 'control') await require('../commands/control').open(i);
-    else if (action === 'system') await i.reply({ embeds: [embed('PRIME • SYSTÈME', `Latence WebSocket : **${Math.round(i.client.ws.ping)} ms**\nCommandes chargées : **${i.client.commands.size}**\nLes outils restent soumis aux permissions habituelles.`)], components:[row(button('fluid:export','Exporter la configuration'),button('fluid:health','État de santé'),button('fluid:diagnostic','Diagnostic')),row(button('fluid:control','Journal staff'),button('fluid:setup','Configuration'))], flags:ephemeral, allowedMentions:quiet });
+    else if (action === 'system') await i.reply({ embeds: [embed('PRIME • SYSTÈME', `Latence WebSocket : **${Math.round(i.client.ws.ping)} ms**\nCommandes chargées : **${i.client.commands.size}**\nLes outils restent soumis aux permissions habituelles.`)], components:[row(button('fluid:export','Exporter la configuration'),button('fluid:health','État de santé'),button('fluid:diagnostic','Diagnostic')),row(button('fluid:control','Journal staff'),button('fluid:help','Aide'),button('simp:staff','Ma soirée'))], flags:ephemeral, allowedMentions:quiet });
     else if (action === 'export') await require('../commands/export_config').execute(i);
     else if (action === 'health') await require('../commands/health').execute(i);
     else if (action === 'diagnostic') await require('../commands/diagnostic').execute(i);
