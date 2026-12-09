@@ -184,7 +184,7 @@
   },
   "export": {
     "schemaVersion": 2,
-    "createdAt": "2026-12-08T23:21:16.380Z",
+    "createdAt": "2026-12-09T01:09:02.377Z",
     "scope": "current_guild_only",
     "guildId": "1532480277149126948",
     "guildName": "PRIME ESPORT",
@@ -194,7 +194,7 @@
       "weeklyRoster": "Europe/Paris",
       "mvpDisplay": "Europe/Paris"
     },
-    "botVersion": "3.4.0",
+    "botVersion": "3.5.2-beta.1",
     "inventorySource": "discord_cache",
     "inventoryScope": "admin"
   },
@@ -227,6 +227,30 @@
       "maxPlayers": 11
     },
     "lastKnownSettingsByTeam": []
+  },
+  "session": {
+    "timezone": "Europe/Paris",
+    "settingsByTeam": [
+      {
+        "teamId": "principal",
+        "voiceChannel": "1532480277740392675",
+        "confirm": "19:45",
+        "meeting": "20:45",
+        "end": "23:00",
+        "auto": true,
+        "autoOpen": true,
+        "autoArchive": true,
+        "openDays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          7
+        ],
+        "openTime": "00:00"
+      }
+    ]
   },
   "discord": {
     "roles": [
@@ -4465,6 +4489,10 @@
         },
         {
           "id": "1554971275951345825",
+          "status": "in_cache"
+        },
+        {
+          "id": "1532480277740392675",
           "status": "in_cache"
         }
       ]
