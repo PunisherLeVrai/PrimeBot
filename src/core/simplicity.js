@@ -9,6 +9,7 @@ const { embed, safe } = require('./primeTheme');
 const { systems } = require('./primeReminder');
 const session = require('./sessionCenter');
 const oneTouch = require('./oneTouch');
+const { checkedRows } = require('./componentRows');
 const store = require('./mvpStore');
 const { log } = require('./primeAudit');
 const { getGuildConfig } = require('./guildConfig');
@@ -52,7 +53,7 @@ function resolve(i,scope,tok) {
 function key(i,t) { return session.resolveTeam(i.guildId,String(t.id)).key; }
 function heading(t) { return safe(t.nom||t.name||t.id,90); }
 function id(scope,action,t,...args) { return [scope,action,token(t.id),...args].join(':'); }
-function payload(title,description,components=[]) { return { content:null, embeds:[embed(title,description)], components, allowedMentions:quiet }; }
+function payload(title,description,components=[]) { return { content:null, embeds:[embed(title,description)], components:checkedRows(components), allowedMentions:quiet }; }
 function playerLanding() {
     return payload('PRIMEBOT • ESPACE JOUEUR','Clique pour consulter tes informations personnelles, ta convocation ou déclarer un retard. Les réponses restent privées.',
         [row(button('player','Ouvrir mon espace',ButtonStyle.Primary))]);
@@ -98,7 +99,7 @@ function staffHome(i,t,note='') {
         '\nAction conseillée selon l’heure et les données enregistrées. Actualise pour la recalculer.'];
     return payload('PRIMEBOT • MA SOIRÉE',lines.join('\n'),[
         row(button(id('s',plan.action,t,...args),plan.label,ButtonStyle.Primary)),
-        row(button(id('s','details',t),'Toutes les actions'),button(id('s','declarations',t,date,0),'Retards & absences'+(pending?' ('+pending+')':'')),button(id('s','home',t),'Actualiser')),
+        row(button(id('s','details',t),'Toutes les actions'),...(plan.action==='declarations'?[]:[button(id('s','declarations',t,date,0),'Retards & absences'+(pending?' ('+pending+')':''))]),button(id('s','home',t),'Actualiser')),
         row(button('s:teams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'s').length<2),button('s:main','Accueil PRIME'))
     ]);
 }
@@ -118,7 +119,7 @@ function staffDetails(i,t,note='') {
     return payload('PRIMEBOT • SESSION DU JOUR',lines.join('\n'),[
         row(button(id('s','availability',t),'Disponibilités',ButtonStyle.Primary),button(id('s','quickCompo',t),'Composition',ButtonStyle.Primary),button(id('s','convocations',t),'Convocations'),button(id('s','voice',t),'Contrôle vocal',ButtonStyle.Secondary,!rec||Boolean(rec.closedAt))),
         row(button(id('s','declarations',t,date,0),'Retards & absences'),button(id('s','mvp',t),'MVP'),button(id('s','report',t,date),'Bilan du jour')),
-        row(button(id('s','open',t,date),'Ouvrir',ButtonStyle.Success,Boolean(rec)),button(id('s','close',t,date),'Terminer',ButtonStyle.Danger,!rec||Boolean(rec.closedAt)),button(id('s','home',t),'Actualiser')),
+        row(button(id('s','open',t,date),'Ouvrir',ButtonStyle.Success,Boolean(rec)),button(id('s','close',t,date),'Terminer',ButtonStyle.Danger,!rec||Boolean(rec.closedAt)),button(id('s','details',t),'Actualiser')),
         row(button('s:teams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'s').length<2),button(id('s','week',t),'Vue semaine'),button(id('s','settings',t),'Réglages',ButtonStyle.Secondary,!admin(i))),
         row(button('s:archive:'+token(t.id),'Bilans archivés'),button(id('s','pendingSessions',t),'Sessions à terminer'),button(id('s','home',t),'Ma soirée'))
     ]);

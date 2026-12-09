@@ -6,6 +6,7 @@ const {
     ChannelSelectMenuBuilder, ChannelType, UserSelectMenuBuilder, RoleSelectMenuBuilder,
     MessageFlags, PermissionFlagsBits
 } = require('discord.js');
+const { checkedRows } = require('./componentRows');
 const { authorized, reject } = require('./staffTools');
 const { embed, safe } = require('./primeTheme');
 const { systems, DAYS } = require('./primeReminder');
@@ -31,10 +32,10 @@ function today() {
 function home() {
     return {
         embeds: [embed('PRIME CENTER • ONE TOUCH', 'Le centre de commande du staff.\nChoisis une rubrique pour ouvrir ton propre assistant. Les données internes et confirmations restent privées.\n\nLes boutons de cet accueil restent utilisables après redémarrage.')],
-        components: [
+        components: checkedRows([
             row(button('simp:staff', 'Ma soirée', ButtonStyle.Primary), button('fluid:roster', 'Mon effectif')),
             row(button('simp:club', 'Mon club'), button('fluid:system', 'Administration'))
-        ], allowedMentions: quiet
+        ]), allowedMentions: quiet
     };
 }
 async function open(i) {
@@ -155,7 +156,7 @@ async function assistant(i, initialView, initialTeam) {
             description = rows.join('\n') || 'Aucune donnée.';
             components = [back()];
         }
-        return { embeds: [embed(title, description + (note ? `\n\n${safe(note, 350)}` : '')).setTimestamp()], components, allowedMentions: quiet };
+        return { embeds: [embed(title, description + (note ? `\n\n${safe(note, 350)}` : '')).setTimestamp()], components:checkedRows(components), allowedMentions: quiet };
     }
     if(initialView==='quickCompo') {
         // Le dernier salon et la dernière formation sont des préférences, jamais une composition préremplie.

@@ -1192,7 +1192,7 @@ module.exports.execute =
         }
       }
 
-      return rows;
+      return require("../core/componentRows").checkedRows(rows);
     }
 
     async function refresh() {

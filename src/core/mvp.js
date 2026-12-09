@@ -121,7 +121,7 @@ function canVote(i, p) {
 function controls(p, guild) {
     if (p.closed)
         return [];
-    return [
+    return require('./componentRows').checkedRows([
         new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`mvp3:vote:${p.id}`).setPlaceholder('Choisir ton MVP').addOptions(p.candidates.map(id => ({ label: String(p.names?.[id] || id).slice(0, 100), value: id })))),
         new ActionRowBuilder().addComponents(new ButtonBuilder()
             .setCustomId(`mvp3:report:${p.id}`)
@@ -129,7 +129,7 @@ function controls(p, guild) {
             .setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId(`mvp3:myVote:${p.id}`).setLabel('Mon vote').setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId(`mvp3:withdraw:${p.id}`).setLabel('Annuler mon vote').setStyle(ButtonStyle.Secondary))
-    ];
+    ]);
 }
 async function launch(i, candidates, team, duration, {singleDay=null}={}) {
     const cfg = store.get(i.guildId).config;

@@ -10,7 +10,7 @@
     "nuke": "node deploy-nuke.js",
     "check": "node --check src/index.js && node --check src/core/guildConfig.js && node --check src/commands/setup.js && node --check src/commands/export_config.js && node --check src/automations/runner.js",
     "validate": "node scripts/validate.js",
-    "test": "node tests/stability.js && node tests/fluidity.js && node tests/control.js && node tests/session.js && node tests/simplicity.js && node tests/oneTouch.js",
+    "test": "node tests/stability.js && node tests/fluidity.js && node tests/control.js && node tests/session.js && node tests/simplicity.js && node tests/oneTouch.js && node tests/components.js",
     "backup": "node scripts/backup.js"
   },
   "dependencies": {

@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+!.env.example
+src/config/*.json
+!src/config/servers.json
+src/config/*.jsonl
+src/config/backups/
+*.tmp

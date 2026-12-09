@@ -115,7 +115,7 @@ function viewPayload(state, nonce) {
       new ButtonBuilder().setCustomId(`prime3:${nonce}:reset`).setLabel("Réinitialiser").setStyle(ButtonStyle.Secondary)
     ));
   }
-  return { embeds: [card], components, allowedMentions: { parse: [] } };
+  return { embeds: [card], components: require("../core/componentRows").checkedRows(components), allowedMentions: { parse: [] } };
 }
 
 module.exports = {

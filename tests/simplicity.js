@@ -10,14 +10,14 @@ async function run(load,createHash){
     const staff={teams:()=>teams,authorized:i=>i.staff===true};
     function builder(){
         const o={data:{},components:[]};let p;
-        p=new Proxy(o,{get(obj,k){if(k in obj)return obj[k];if(String(k).startsWith('set'))return v=>{obj.data[k]=v;return p};if(k==='addComponents')return (...v)=>{obj.components.push(...v.flat());return p};if(k==='addOptions')return (...v)=>{obj.data.options=v.flat();return p};return undefined}});return p;
+        p=new Proxy(o,{get(obj,k){if(k in obj)return obj[k];if(String(k).startsWith('set'))return v=>{obj.data[k]=v;if(k==='setCustomId')obj.data.custom_id=v;return p};if(k==='addComponents')return (...v)=>{obj.components.push(...v.flat());return p};if(k==='addOptions')return (...v)=>{obj.data.options=v.flat();return p};return undefined}});return p;
     }
     const B=class{constructor(){return builder()}};
     const discord={ActionRowBuilder:B,ButtonBuilder:B,StringSelectMenuBuilder:B,ChannelSelectMenuBuilder:B,ModalBuilder:B,TextInputBuilder:B,ButtonStyle:{Primary:1,Secondary:2,Success:3,Danger:4,Link:5},ChannelType:{GuildVoice:2},TextInputStyle:{Short:1,Paragraph:2},MessageFlags:{Ephemeral:64},PermissionFlagsBits:{Administrator:1,ViewChannel:2,ReadMessageHistory:3}};
     const common={'./mvpStore':store,'./primeReminder':{systems:()=>teams},'./staffTools':staff,'discord.js':discord};
     const session=load('src/core/sessionCenter.js',{...common,'./primeLive':{},'./reactionService':{}});
     const oneTouch=load('src/core/oneTouch.js',{});
-    const simple=load('src/core/simplicity.js',{...common,'./oneTouch':oneTouch,'node:crypto':{createHash},'./sessionCenter':session,'./primeTheme':{embed:(title,description)=>({title,description}),safe:s=>String(s)},'./primeAudit':{log:()=>{}},'./guildConfig':{getGuildConfig:()=>({})},'./disciplineStore':{getPlayer:()=>({level:0})},'./pseudoStore':{getUserPseudos:()=>null}});
+    const simple=load('src/core/simplicity.js',{...common,'./oneTouch':oneTouch,'./componentRows':{checkedRows:require('../src/core/componentRows').checkedRows},'node:crypto':{createHash},'./sessionCenter':session,'./primeTheme':{embed:(title,description)=>({title,description}),safe:s=>String(s)},'./primeAudit':{log:()=>{}},'./guildConfig':{getGuildConfig:()=>({})},'./disciplineStore':{getPlayer:()=>({level:0})},'./pseudoStore':{getUserPseudos:()=>null}});
     const actor={id:'111111111111111111',username:'Joueur'},guildId='guildA';
     function interaction(options={}){
         const i={id:'222222222222222222',guildId,user:actor,staff:false,member:{roles:{cache:new Map([['role0',{}],['role1',{}]])}},memberPermissions:{has:()=>false},inGuild:()=>true,isMessageComponent:()=>true,isModalSubmit:()=>false,isFromMessage:()=>false,...options};
@@ -32,10 +32,11 @@ async function run(load,createHash){
     }
     function layout(p){
         assert(p.components.length<=5,'maximum 5 rangées');
+        const ids=new Set();
         for(const row of p.components){
             assert(row.components.length<=5,'maximum 5 composants');
             for(const b of row.components){
-                if(b.data.setCustomId)assert(b.data.setCustomId.length<=100,'identifiant Discord valide');
+                if(b.data.setCustomId){assert(b.data.setCustomId.length<=100,'identifiant Discord valide');assert(!ids.has(b.data.setCustomId),'identifiant unique');ids.add(b.data.setCustomId);}
                 if(b.data.options)assert(b.data.options.length<=25,'maximum 25 options');
             }
         }
@@ -51,7 +52,7 @@ async function run(load,createHash){
     equal(simple.preferred(interaction({member:{roles:{cache:new Map([['role0',{}]])}}}),'p').id,'team0','préférence revalidée');
     const page=simple.teamPicker(boss,'s',1);
     equal(page.components[0].components[0].data.options.length,2,'pagination équipes');
-    layout(page);layout(simple.playerHome(player,teams[1]));layout(simple.staffHome(boss,teams[0]));layout(simple.playerLanding());
+    layout(page);layout(simple.playerHome(player,teams[1]));layout(simple.staffHome(boss,teams[0]));layout(simple.staffDetails(boss,teams[0]));layout(simple.playerLanding());
     await simple.open(player,'p');
     equal(player.out.flags,64,'espace joueur privé');
     const outsider=interaction({member:{roles:{cache:new Map()}}});

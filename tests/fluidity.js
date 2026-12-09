@@ -55,11 +55,12 @@ const interaction = {
 };
 function validateLayout() {
     assert.ok(last.components.length <= 5, 'maximum 5 action rows');
+    const ids = new Set();
     for (const row of last.components) {
         assert.ok(row.components.length <= 5);
         for (const component of row.components) {
             if (component.data.options) assert.ok(component.data.options.length <= 25);
-            if (component.data.custom_id) assert.ok(component.data.custom_id.length <= 100);
+            if (component.data.custom_id) { assert.ok(component.data.custom_id.length <= 100); assert.ok(!ids.has(component.data.custom_id)); ids.add(component.data.custom_id); }
         }
     }
 }

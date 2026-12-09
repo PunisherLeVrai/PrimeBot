@@ -122,12 +122,12 @@ module.exports = {
 
 // Boutons persistants : le gestionnaire global les reçoit après redémarrage.
 function publishedButtons() {
-    return [new ActionRowBuilder().addComponents(
+    return require('../core/componentRows').checkedRows([new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('compo-edit-published').setLabel('Modifier la composition').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId('compo-photo').setLabel('Modifier la photo').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId('compo-photo-remove').setLabel('Supprimer la photo').setStyle(ButtonStyle.Danger),
         new ButtonBuilder().setCustomId('compo-report').setLabel('Rapport').setStyle(ButtonStyle.Primary)
-    )];
+    )]);
 }
 
 // Tous les répondants humains sont comptés, même hors composition.
@@ -263,7 +263,7 @@ async function editSession(i, options) {
                 );
                 return {
                     embeds: [embed(title, `${description}\n\n**${ids.filter(Boolean).length}/${posts.length} joueurs**\nChoisis un poste directement. Sélectionner un joueur déjà placé échange les deux postes.${availabilityHint ? '\n\n**Disponibilités (instantané)**\n' + String(availabilityHint).slice(0,1000) : ''}${note ? '\n' + note : ''}`)],
-                    components: [
+                    components: require('../core/componentRows').checkedRows([
                         new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
                             .setCustomId(prefix + 'position').setPlaceholder('Accéder directement à un poste')
                             .addOptions(posts.map((p, n) => ({ label: `${p} — ${ids[n] ? 'Attribué' : 'IA'}`, value: String(n), default: n === position })))),
@@ -272,7 +272,7 @@ async function editSession(i, options) {
                             new ButtonBuilder().setCustomId(prefix + 'resumeDraft').setLabel('Reprendre brouillon').setStyle(ButtonStyle.Secondary).setDisabled(!draft),
                             new ButtonBuilder().setCustomId(prefix + 'forgetDraft').setLabel('Effacer brouillon').setStyle(ButtonStyle.Secondary).setDisabled(!session.getDraft(i.guildId, team, draftOwner))
                         )
-                    ],
+                    ]),
                     allowedMentions: m.quiet
                 };
             }
