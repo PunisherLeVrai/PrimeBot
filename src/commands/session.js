@@ -89,6 +89,30 @@ async function reportPayload(i, system, team, date) {
     // Rapport de synthèse : pas d'identité nominative ni de motif privé dans les archives.
     return { embeds:[reportEmbed(await visibleReport(i,data),system.nom||team,record)], allowedMentions };
 }
+// Même logique pour les boutons et les commandes slash.
+async function voiceReport(i,key,date) {
+    if(!authorized(i))throw Error('Accès réservé au staff.');
+            const record=session.getSession(i.guildId,key,date);
+            if(!record||record.closedAt)throw Error('Ouvre la session avec /session ouvrir.');
+            const snap=await session.voiceSnapshot(i.guild,key,date,i.member);
+            session.saveVoice(i.guildId,key,date,snap);
+            log(i.guildId,i.user.id,'session.voice',key,{date,present:snap.present.length});
+            return {embeds:[embed('SESSION • CONTRÔLE VOCAL',[
+                'Salon : <#'+snap.channelId+'>','✅ Dans le vocal : '+tags(snap.present),'Autre vocal : '+tags(snap.other),'❌ Non connectés : '+tags(snap.absent),
+                'Instantané enregistré. Aucun avertissement automatique.'
+            ].join('\n')).setTimestamp()],allowedMentions};
+}
+async function closeSession(i,system,key,date) {
+    if(!authorized(i))throw Error('Accès réservé au staff.');
+            const record=session.getSession(i.guildId,key,date);
+            if(!record||record.closedAt)throw Error('Session non ouverte ou déjà terminée.');
+            const summary=await session.collect(i.guild,system,key,date,i.member);
+            // Ne pas archiver silencieusement des lectures manquantes.
+            if(summary.errors.some(e=>e!=='Disponibilités en direct non consultées pour une autre date.'))throw Error('Rapport incomplet : corrige les accès ou réessaie.');
+            session.close(i.guildId,key,date,i.user.id,summary);
+            log(i.guildId,i.user.id,'session.close',key,{date});
+            return {embeds:[reportEmbed(await visibleReport(i,summary),system.nom||key,{closedAt:Date.now()})],allowedMentions};
+}
 async function execute(i) {
     if (!i.inGuild()) return i.reply({content:'Commande réservée aux serveurs.',flags:ephemeral});
     const action=i.options.getSubcommand();
@@ -125,27 +149,10 @@ async function execute(i) {
             return i.editReply({content:'Session ouverte pour '+safe(system.nom||key)+' — '+date,allowedMentions});
         }
         if(action==='rapport')return i.editReply(await reportPayload(i,system,key,date));
-        if(action==='vocal'){
-            const record=session.getSession(i.guildId,key,date);
-            if(!record||record.closedAt)throw Error('Ouvre la session avec /session ouvrir.');
-            const snap=await session.voiceSnapshot(i.guild,key,date,i.member);
-            session.saveVoice(i.guildId,key,date,snap);
-            log(i.guildId,i.user.id,'session.voice',key,{date,present:snap.present.length});
-            return i.editReply({embeds:[embed('SESSION • CONTRÔLE VOCAL',[
-                'Salon : <#'+snap.channelId+'>','✅ Dans le vocal : '+tags(snap.present),'Autre vocal : '+tags(snap.other),'❌ Non connectés : '+tags(snap.absent),
-                'Instantané enregistré. Aucun avertissement automatique.'
-            ].join('\n')).setTimestamp()],allowedMentions});
-        }
+        if(action==='vocal')return i.editReply(await voiceReport(i,key,date));
         if(action==='terminer'){
             if(!i.options.getBoolean('confirmer'))throw Error('Confirmation requise.');
-            const record=session.getSession(i.guildId,key,date);
-            if(!record||record.closedAt)throw Error('Session non ouverte ou déjà terminée.');
-            const summary=await session.collect(i.guild,system,key,date,i.member);
-            // Ne pas archiver silencieusement des lectures manquantes.
-            if(summary.errors.some(e=>e!=='Disponibilités en direct non consultées pour une autre date.'))throw Error('Rapport incomplet : corrige les accès ou réessaie.');
-            session.close(i.guildId,key,date,i.user.id,summary);
-            log(i.guildId,i.user.id,'session.close',key,{date});
-            return i.editReply({embeds:[reportEmbed(await visibleReport(i,summary),system.nom||key,{closedAt:Date.now()})],allowedMentions});
+            return i.editReply(await closeSession(i,system,key,date));
         }
         if(action==='declarer'){
             if(!roleMember(i,system))throw Error('Cette déclaration est réservée aux joueurs de cette équipe.');
@@ -187,7 +194,7 @@ async function execute(i) {
         return i.editReply({content:'⚠️ '+safe(error.message,350),allowedMentions});
     }
 }
-module.exports={data:command,execute,reportPayload,async autocomplete(i){
+module.exports={data:command,execute,reportPayload,voiceReport,closeSession,async autocomplete(i){
     if(!i.inGuild())return i.respond([]);
     const q=String(i.options.getFocused()).toLowerCase();
     await i.respond(systems(i.guildId).filter(t=>authorized(i)||roleMember(i,t)).map(t=>({name:String(t.nom||t.id).slice(0,100),value:String(t.id)})).filter(t=>t.name.toLowerCase().includes(q)||t.value.toLowerCase().includes(q)).slice(0,25));

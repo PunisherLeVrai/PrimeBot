@@ -118,7 +118,7 @@ function buildExport(interaction) {
     // Export des seuls réglages SESSION ; jamais les dossiers, brouillons, présences ou archives.
     const sessionSettings = Object.entries(mvpData.session35?.config || {}).filter(([key]) => key.startsWith('team:')).map(([key, cfg]) => ({
         teamId: key.slice(5), voiceChannel: idOrNull(cfg.voiceChannel),
-        confirm: cfg.confirm || '19:45', meeting: cfg.meeting || '20:45', end: cfg.end || '23:00', auto: cfg.auto === true
+        confirm: cfg.confirm || '19:45', meeting: cfg.meeting || '20:45', end: cfg.end || '23:00', auto: cfg.auto === true, autoOpen: cfg.autoOpen === true, openDays: cfg.openDays || [1,2,3,4,5,7], openTime: cfg.openTime || '08:00'
     }));
     const refs = collectReferences(config, mvp, compositionSettings, guildId);
     for (const cfg of sessionSettings) if (cfg.voiceChannel) refs.channels.add(cfg.voiceChannel);
@@ -234,7 +234,7 @@ function formatReport(data) {
         `  ${compo.teamId} — ${compo.formation || 'Formation non renseignée'} — ${channel(compo.channelId)} — ${role(compo.roleId)}`);
     if (!data.compositions.lastKnownSettingsByTeam.length) lines.push('  Aucune composition enregistrée.');
     lines.push('', 'SESSION — RÉGLAGES PAR ÉQUIPE', 'Fuseau : Europe/Paris');
-    for (const s of data.session.settingsByTeam) lines.push(`${s.teamId} — validation ${s.confirm} — vocal ${s.meeting} — fin ${s.end} — ${channel(s.voiceChannel)} — contrôle auto ${onOff(s.auto)}`);
+    for (const s of data.session.settingsByTeam) lines.push(`${s.teamId} — validation ${s.confirm} — vocal ${s.meeting} — fin ${s.end} — ${channel(s.voiceChannel)} — contrôle auto ${onOff(s.auto)} — ouverture auto ${onOff(s.autoOpen)} (${s.openTime} ; jours ${s.openDays.join(', ')})`);
     if (!data.session.settingsByTeam.length) lines.push('Aucun réglage spécifique ; horaires par défaut.');
     lines.push('', '06 — INVENTAIRE DISCORD (CACHE)',
         `Rôles : ${data.discord.roles.length} | Salons : ${data.discord.channels.length}`,

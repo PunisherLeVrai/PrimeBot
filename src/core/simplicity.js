@@ -1,0 +1,364 @@
+// SIMPLICITY — panneaux Discord persistants, contrôles d'accès à chaque clic.
+// Les panneaux publics ne contiennent jamais de données personnelles.
+const { createHash } = require('node:crypto');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
+    ChannelSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle,
+    MessageFlags, PermissionFlagsBits } = require('discord.js');
+const { authorized, reject } = require('./staffTools');
+const { embed, safe } = require('./primeTheme');
+const { systems } = require('./primeReminder');
+const session = require('./sessionCenter');
+const store = require('./mvpStore');
+const { log } = require('./primeAudit');
+const { getGuildConfig } = require('./guildConfig');
+const { getPlayer } = require('./disciplineStore');
+const { getUserPseudos } = require('./pseudoStore');
+const quiet = { parse: [] }, ephemeral = MessageFlags.Ephemeral;
+const prefix = 'simp:';
+const labels = { retard:'Retard', absence:'Absence exceptionnelle', prolongee:'Absence prolongée', depart:'Départ anticipé' };
+const statuses = { pending:'En attente', accepted:'Validée', refused:'Refusée' };
+const row = (...c) => new ActionRowBuilder().addComponents(...c);
+const button = (id,label,style=ButtonStyle.Secondary,disabled=false) =>
+    new ButtonBuilder().setCustomId(prefix+id).setLabel(label).setStyle(style).setDisabled(disabled);
+const link = (url,label) => new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(url).setLabel(label);
+const select = (id,placeholder,options) => new StringSelectMenuBuilder().setCustomId(prefix+id).setPlaceholder(placeholder).addOptions(options);
+const token = id => createHash('sha256').update(String(id)).digest('hex').slice(0,20);
+const admin = i => Boolean(i.memberPermissions?.has(PermissionFlagsBits.Administrator));
+const roleMember = (i,t) => !i.user?.bot && (t.playerRoleIds||[]).some(id=>String(id)!==String(i.guildId) &&
+    (i.member?.roles?.cache?.has(String(id)) || (Array.isArray(i.member?.roles) && i.member.roles.includes(String(id)))));
+function eligible(i, scope) {
+    if (!i.inGuild() || (scope==='s' && !authorized(i))) return [];
+    return systems(i.guildId).filter(t=>scope==='s' || roleMember(i,t));
+}
+function preferred(i,scope,list=eligible(i,scope)) {
+    const saved=store.get(i.guildId).simplicity?.[scope]?.[i.user.id];
+    return list.find(t=>String(t.id)===saved)||list[0]||null;
+}
+function remember(i,scope,t) {
+    if (!eligible(i,scope).some(x=>String(x.id)===String(t.id))) throw Error('Équipe non autorisée.');
+    const saved=store.get(i.guildId).simplicity?.[scope]?.[i.user.id];
+    if(saved===String(t.id)) return;
+    store.change(i.guildId,g=>{
+        const prefs=g.simplicity ||= {};
+        (prefs[scope] ||= {})[i.user.id]=String(t.id);
+    });
+}
+function resolve(i,scope,tok) {
+    const matches=eligible(i,scope).filter(t=>token(t.id)===tok);
+    if(matches.length!==1) throw Error('Équipe supprimée ou accès retiré. Rouvre ton panneau.');
+    return matches[0];
+}
+function key(i,t) { return session.resolveTeam(i.guildId,String(t.id)).key; }
+function heading(t) { return safe(t.nom||t.name||t.id,90); }
+function id(scope,action,t,...args) { return [scope,action,token(t.id),...args].join(':'); }
+function payload(title,description,components=[]) { return { content:null, embeds:[embed(title,description)], components, allowedMentions:quiet }; }
+function playerLanding() {
+    return payload('PRIMEBOT • ESPACE JOUEUR','Clique pour consulter tes informations personnelles, ta convocation ou déclarer un retard. Les réponses restent privées.',
+        [row(button('player','Ouvrir mon espace',ButtonStyle.Primary))]);
+}
+function playerHome(i,t) {
+    return payload('ESPACE JOUEUR', '**'+heading(t)+'**\n'+session.local().date+'\nChoisis une action. Seules tes informations sont affichées.',[
+        row(button(id('p','availability',t),'Mes disponibilités',ButtonStyle.Primary),button(id('p','compo',t),'Ma convocation',ButtonStyle.Primary)),
+        row(button(id('p','declare',t,'retard'),'Déclarer un retard'),button(id('p','declare',t,'absence'),'Déclarer une absence')),
+        row(button(id('p','declare',t,'prolongee'),'Absence prolongée'),button(id('p','declare',t,'depart'),'Départ anticipé')),
+        row(button(id('p','profile',t),'Mon profil & statistiques'),button(id('p','myDeclarations',t),'Mes déclarations')),
+        row(button('p:teams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'p').length<2),button(id('p','home',t),'Actualiser'))
+    ]);
+}
+function staffHome(i,t,note='') {
+    const k=key(i,t),date=session.local().date,cfg=session.config(i.guildId,k);
+    const rec=session.getSession(i.guildId,k,date), c=session.sameDayCompo(i.guildId,k,date);
+    const pending=session.declarations(i.guildId,k,date).filter(d=>d.status==='pending').length;
+    const voice=rec?.voice;
+    const lines=['**'+heading(t)+' • '+date+'**',
+        rec?.closedAt?'Session terminée':rec?'Session ouverte':'Session à ouvrir',
+        'Validation : '+cfg.confirm+' · Vocal : '+cfg.meeting+' · Fin : '+cfg.end,
+        'Composition : '+(c?c.ids.filter(Boolean).length+'/11 joueurs':'non publiée pour ce jour'),
+        'Contrôle vocal : '+(voice?voice.present.length+' présents au dernier contrôle':cfg.auto?'automatique activé':'manuel'),
+        'Déclarations à traiter : '+pending,
+        note?'\n'+safe(note,350):'',
+        '\nLes données live sont lues à la demande via Bilan / Convocations.'];
+    return payload('PRIMEBOT • SESSION DU JOUR',lines.join('\n'),[
+        row(button(id('s','availability',t),'Disponibilités',ButtonStyle.Primary),button(id('s','compo',t),'Composition',ButtonStyle.Primary),button(id('s','convocations',t),'Convocations'),button(id('s','voice',t),'Contrôle vocal',ButtonStyle.Secondary,!rec||Boolean(rec.closedAt))),
+        row(button(id('s','declarations',t,date,0),'Retards & absences'),button(id('s','mvp',t),'MVP'),button(id('s','report',t,date),'Bilan du jour')),
+        row(button(id('s','open',t,date),'Ouvrir',ButtonStyle.Success,Boolean(rec)),button(id('s','close',t,date),'Terminer',ButtonStyle.Danger,!rec||Boolean(rec.closedAt)),button(id('s','home',t),'Actualiser')),
+        row(button('s:teams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'s').length<2),button(id('s','week',t),'Vue semaine'),button(id('s','settings',t),'Réglages',ButtonStyle.Secondary,!admin(i))),
+        row(button('s:archive:'+token(t.id),'Bilans archivés'),button('s:main','Accueil PRIME'))
+    ]);
+}
+function teamPicker(i,scope,page) {
+    const list=eligible(i,scope);
+    if(!list.length) throw Error(scope==='s'?'Accès réservé au staff.':'Aucune équipe joueur accessible.');
+    const max=Math.max(0,Math.ceil(list.length/25)-1);
+    if(!Number.isInteger(page)||page<0||page>max)throw Error('Page invalide.');
+    const p=preferred(i,scope,list);
+    return payload('CHOISIR UNE ÉQUIPE','Page '+(page+1)+'/'+(max+1),[
+        row(select(scope+':choose','Équipe',list.slice(page*25,(page+1)*25).map(t=>({label:heading(t),value:token(t.id)})))),
+        row(button(scope+':teams:'+(page-1),'Précédent',ButtonStyle.Secondary,page===0),
+            button(scope+':teams:'+(page+1),'Suivant',ButtonStyle.Secondary,page===max),
+            button(id(scope,'home',p),'Retour'))
+    ]);
+}
+function homeFor(i,scope,t,note) { return scope==='s'?staffHome(i,t,note):playerHome(i,t); }
+async function open(i,scope) {
+    if(!i.inGuild())return i.reply({content:'Commande réservée aux serveurs.',flags:ephemeral});
+    const t=preferred(i,scope);
+    if(!t)return i.reply({content:scope==='s'?'Accès réservé au staff.':'Aucun rôle joueur configuré pour ton compte.',flags:ephemeral});
+    return i.reply({...homeFor(i,scope,t),flags:ephemeral});
+}
+async function accessible(i,channelId,history=false) {
+    if(!channelId)throw Error('Salon non configuré.');
+    const c=await i.guild.channels.fetch(channelId);
+    if(!c||String(c.guildId)!==String(i.guildId)||c.isThread?.()||!c.permissionsFor(i.member)?.has(PermissionFlagsBits.ViewChannel)||
+        (history&&!c.permissionsFor(i.member)?.has(PermissionFlagsBits.ReadMessageHistory)))throw Error('Salon inaccessible.');
+    return c;
+}
+async function messageLink(i,channelId,messageId) {
+    if(!messageId)throw Error('Message non configuré pour cette date.');
+    const c=await accessible(i,channelId,true);
+    if(!c.messages?.fetch)throw Error('Salon de messages inaccessible.');
+    const m=await c.messages.fetch(messageId);
+    if(!m)throw Error('Message introuvable.');
+    return 'https://discord.com/channels/'+i.guildId+'/'+c.id+'/'+m.id;
+}
+const backPlayer=t=>row(button(id('p','home',t),'Retour'));
+const backStaff=t=>row(button(id('s','home',t),'Retour session'));
+async function personal(i,t,action) {
+    const k=key(i,t),date=session.local().date;
+    if(action==='availability'){
+        const day=(new Date(date+'T12:00:00Z').getUTCDay()+6)%7;
+        const url=await messageLink(i,t.disposChannelId,t.dispoMessageIds?.[day]);
+        return payload('MES DISPONIBILITÉS',heading(t)+' • '+date+'\nRéponds sur le message officiel avec ✅ ou ❌. Le système habituel reste inchangé.',[row(link(url,'Ouvrir les disponibilités')),backPlayer(t)]);
+    }
+    if(action==='compo'){
+        const c=session.sameDayCompo(i.guildId,k,date);
+        if(!c)return payload('MA CONVOCATION','Aucune composition du jour enregistrée pour cette équipe.',[backPlayer(t)]);
+        const url=await messageLink(i,c.channelId,c.messageId);
+        const fresh=session.sameDayCompo(i.guildId,k,date);
+        if(!fresh||fresh.messageId!==c.messageId||fresh.at!==c.at)throw Error('La composition a changé. Actualise ton espace.');
+        return payload('MA CONVOCATION',c.ids.includes(i.user.id)?'Tu figures dans la composition du jour. Confirme ta présence sur la publication.':'Tu ne figures pas dans le onze enregistré. Tu peux néanmoins répondre sur la publication si nécessaire.',[row(link(url,'Voir la composition')),backPlayer(t)]);
+    }
+    if(action==='myDeclarations'){
+        const own=Object.values(session.state(i.guildId).declarations).filter(d=>d.team===k&&d.userId===i.user.id).sort((a,b)=>b.at-a.at).slice(0,10);
+        return payload('MES DÉCLARATIONS',own.map(d=>d.date+' • '+labels[d.type]+' • '+statuses[d.status]).join('\n')||'Aucune déclaration enregistrée.',[backPlayer(t)]);
+    }
+    if(action==='profile'){
+        const p=getUserPseudos(i.guildId,i.user.id), d=getPlayer(i.guildId,i.user.id);
+        const published=Object.values(store.get(i.guildId).polls||{}).filter(x=>x.closed&&x.published&&String(x.team)===k);
+        let wins=0,podiums=0;
+        for(const poll of published){
+            const r=store.results(poll), mine=r.counts[i.user.id]||0;
+            if(r.winners.includes(i.user.id))wins++;
+            if(mine>0&&[...new Set(Object.values(r.counts).filter(v=>v>0))].sort((a,b)=>b-a).slice(0,3).includes(mine))podiums++;
+        }
+        const rows=[];
+        const pseudoChannel=getGuildConfig(i.guildId)?.pseudoScanChannelId;
+        if(pseudoChannel)try{
+            const c=await accessible(i,pseudoChannel);
+            rows.push(row(link('https://discord.com/channels/'+i.guildId+'/'+c.id,'Ouvrir le salon pseudo')));
+        }catch{}
+        rows.push(backPlayer(t));
+        return payload('MON PROFIL',heading(t)+'\nPseudo enregistré : '+safe(p?.pseudo||i.user.username,80)+'\nMVP gagnés : '+wins+'\nPodiums : '+podiums+'\nNiveau disciplinaire enregistré : '+(d.level?'A'+d.level:'0')+'\nPour modifier ton pseudo, utilise le salon prévu par ton club.',rows);
+    }
+    throw Error('Action inconnue.');
+}
+function input(customId,label,style,required,max,value) {
+    const b=new TextInputBuilder().setCustomId(customId).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max);
+    if(value)b.setValue(value);
+    return row(b);
+}
+function declarationModal(t,type){
+    if(!Object.hasOwn(labels,type))throw Error('Type invalide.');
+    return new ModalBuilder().setCustomId(prefix+id('p','submit',t,type)).setTitle(labels[type]).addComponents(
+        input('date','Date AAAA-MM-JJ',TextInputStyle.Short,true,10,session.local().date),
+        input('note','Précision facultative',TextInputStyle.Paragraph,false,350,''));
+}
+function settingsPayload(i,t){
+    if(!admin(i))throw Error('Administrateur requis.');
+    const cfg=session.config(i.guildId,key(i,t));
+    return payload('SESSION • RÉGLAGES',heading(t)+'\nValidation : '+cfg.confirm+'\nRendez-vous : '+cfg.meeting+'\nFin : '+cfg.end+'\nSalon vocal : '+(cfg.voiceChannel?'<#'+cfg.voiceChannel+'>':'Non configuré')+'\nContrôle vocal automatique : '+(cfg.auto?'ON':'OFF')+
+        '\nOuverture automatique : '+(cfg.autoOpen?'ON':'OFF')+(cfg.autoOpen?' ('+cfg.openTime+' · jours '+cfg.openDays.join(', ')+')':'')+
+        '\nLes horaires utilisent Europe/Paris. Les compositions existantes ne sont pas modifiées.',[
+        row(new ChannelSelectMenuBuilder().setCustomId(prefix+id('s','setVoice',t)).setPlaceholder('Choisir le salon vocal').setChannelTypes(ChannelType.GuildVoice).setMinValues(1).setMaxValues(1)),
+        row(button(id('s','hours',t),'Modifier les horaires'),button(id('s','toggleVoice',t),cfg.auto?'Désactiver contrôle auto':'Activer contrôle auto')),
+        row(button(id('s','schedule',t),'Ouverture automatique'),button(id('s','home',t),'Retour session'))
+    ]);
+}
+function hoursModal(i,t) {
+    const c=session.config(i.guildId,key(i,t));
+    return new ModalBuilder().setCustomId(prefix+id('s','saveHours',t)).setTitle('Horaires de session').addComponents(
+        input('confirm','Validation HH:MM',TextInputStyle.Short,true,5,c.confirm),
+        input('meeting','Rendez-vous HH:MM',TextInputStyle.Short,true,5,c.meeting),
+        input('end','Fin HH:MM',TextInputStyle.Short,true,5,c.end));
+}
+function scheduleModal(i,t) {
+    const c=session.config(i.guildId,key(i,t));
+    return new ModalBuilder().setCustomId(prefix+id('s','saveSchedule',t)).setTitle('Ouverture automatique').addComponents(
+        input('enabled','Activer : oui / non',TextInputStyle.Short,true,3,c.autoOpen?'oui':'non'),
+        input('days','Jours : 1=lundi ... 7=dimanche',TextInputStyle.Short,true,20,(c.openDays||[1,2,3,4,5,7]).join(',')),
+        input('time','Heure d’ouverture HH:MM',TextInputStyle.Short,true,5,c.openTime||'08:00'));
+}
+function declarationsPayload(i,t,date,page,note=''){
+    const all=session.declarations(i.guildId,key(i,t),session.dateKey(date));
+    const max=Math.max(0,Math.ceil(all.length/5)-1);
+    if(!Number.isInteger(page)||page<0||page>max)throw Error('Page invalide.');
+    const items=all.slice(page*5,page*5+5), pending=items.filter(d=>d.status==='pending');
+    const rows=[];
+    if(pending.length)rows.push(row(select(id('s','pickDecl',t,date),'Choisir un dossier à traiter',pending.map(d=>({label:labels[d.type]+' · dossier '+d.id,value:d.id})))));
+    rows.push(row(button(id('s','declarations',t,date,page-1),'Précédent',ButtonStyle.Secondary,page===0),button(id('s','declarations',t,date,page+1),'Suivant',ButtonStyle.Secondary,page===max),button(id('s','declarations',t,date,page),'Actualiser')));
+    rows.push(backStaff(t));
+    return payload('RETARDS & ABSENCES',date+' · page '+(page+1)+'/'+(max+1)+'\n\n'+(items.map(d=>'<@'+d.userId+'> • '+labels[d.type]+' • '+statuses[d.status]+'\n'+safe(d.note||'Aucune précision',350)).join('\n\n')||'Aucune déclaration.')+(note?'\n\n'+safe(note,200):''),rows);
+}
+function archivePayload(i,t){
+    const records=Object.values(session.state(i.guildId).sessions).filter(r=>r.team===key(i,t)&&r.closedAt).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,25);
+    const rows=records.length?[row(select(id('s','archSelect',t),'Choisir un bilan',records.map(r=>({label:r.date,value:r.date}))))]:[];
+    rows.push(backStaff(t));
+    return payload('BILANS ARCHIVÉS','Choisis une des 25 dernières sessions clôturées.',rows);
+}
+function isStaffAction(i,action){
+    if(!authorized(i))throw Error('Accès réservé au staff.');
+    if(['settings','setVoice','hours','saveHours','toggleVoice','schedule','saveSchedule'].includes(action)&&!admin(i))throw Error('Administrateur requis.');
+}
+async function staffAction(i,t,action,args){
+    const k=key(i,t),date=session.local().date;
+    if(action==='home')return i.update(staffHome(i,t));
+    if(['availability','compo','mvp','week'].includes(action)){
+        const view={availability:'dispo',compo:'compositions',mvp:'mvp',week:'session'}[action];
+        return require('./fluidity').openAssistant(i,view,String(t.id));
+    }
+    if(action==='settings')return i.update(settingsPayload(i,t));
+    if(action==='hours')return i.showModal(hoursModal(i,t));
+    if(action==='schedule')return i.showModal(scheduleModal(i,t));
+    if(action==='setVoice'){
+        await i.deferUpdate();
+        const c=await accessible(i,i.values[0]);
+        if(c.type!==ChannelType.GuildVoice)throw Error('Choisis un salon vocal.');
+        if(!i.guild.members.me||!c.permissionsFor(i.guild.members.me)?.has(PermissionFlagsBits.ViewChannel))throw Error('PrimeBot doit pouvoir voir ce salon vocal.');
+        session.configure(i.guildId,k,{voiceChannel:c.id});
+        log(i.guildId,i.user.id,'session.config',k,{});
+        return i.editReply(settingsPayload(i,t));
+    }
+    if(action==='saveHours'||action==='saveSchedule'){
+        if(!i.isModalSubmit?.()||!i.isFromMessage?.())throw Error('Formulaire requis.');
+        await i.deferUpdate();
+        const field=n=>i.fields.getTextInputValue(n).trim();
+        if(action==='saveHours')session.configure(i.guildId,k,{confirm:field('confirm'),meeting:field('meeting'),end:field('end')});
+        else{
+            const enabled=field('enabled').toLowerCase();
+            if(!['oui','non'].includes(enabled))throw Error('Saisis oui ou non.');
+            const days=field('days').split(',').map(x=>Number(x.trim()));
+            session.configure(i.guildId,k,{autoOpen:enabled==='oui',openDays:days,openTime:field('time')});
+        }
+        log(i.guildId,i.user.id,'session.config',k,{});
+        return i.editReply(settingsPayload(i,t));
+    }
+    if(action==='toggleVoice'){
+        const c=session.config(i.guildId,k);
+        session.configure(i.guildId,k,{auto:!c.auto});
+        log(i.guildId,i.user.id,'session.config',k,{});
+        return i.update(settingsPayload(i,t));
+    }
+    if(action==='declarations')return i.update(declarationsPayload(i,t,args[0],Number(args[1])));
+    if(action==='pickDecl'){
+        const d=session.declarations(i.guildId,k,session.dateKey(args[0])).find(x=>x.id===i.values[0]&&x.status==='pending');
+        if(!d)throw Error('Dossier déjà traité ou introuvable.');
+        return i.update(payload('TRAITER UNE DÉCLARATION','<@'+d.userId+'> • '+labels[d.type]+'\n'+d.date+'\n'+safe(d.note||'Aucune précision',350)+'\nAucune sanction ne sera modifiée.',[
+            row(button(id('s','decide',t,d.date,d.id,'accepted'),'Valider',ButtonStyle.Success),button(id('s','decide',t,d.date,d.id,'refused'),'Refuser',ButtonStyle.Danger),button(id('s','declarations',t,d.date,0),'Retour'))
+        ]));
+    }
+    if(action==='decide'){
+        const d=session.declarations(i.guildId,k,session.dateKey(args[0])).find(x=>x.id===args[1]&&x.status==='pending');
+        if(!d)throw Error('Dossier déjà traité ou introuvable.');
+        session.decide(i.guildId,k,d.id,i.user.id,args[2]);
+        log(i.guildId,i.user.id,'session.decision',d.id,{team:k,status:args[2]});
+        return i.update(declarationsPayload(i,t,d.date,0,'Dossier traité.'));
+    }
+    if(action==='archive')return i.update(archivePayload(i,t));
+    if(action==='archSelect'){
+        const target=session.dateKey(i.values[0]);
+        if(!session.getSession(i.guildId,k,target)?.closedAt)throw Error('Bilan archivé introuvable.');
+        await i.deferUpdate();
+        const p=await require('../commands/session').reportPayload(i,t,k,target);
+        return i.editReply({...p,components:[backStaff(t)]});
+    }
+    if(action==='open'){
+        if(args[0]!==date)throw Error('Date changée. Actualise.');
+        session.open(i.guildId,k,date,i.user.id);
+        log(i.guildId,i.user.id,'session.open',k,{date});
+        return i.update(staffHome(i,t,'Session ouverte.'));
+    }
+    if(action==='close'){
+        if(args[0]!==date)throw Error('Date changée. Actualise.');
+        const rec=session.getSession(i.guildId,k,date);
+        if(!rec||rec.closedAt)throw Error('Session non ouverte ou déjà terminée.');
+        return i.update(payload('TERMINER LA SESSION',heading(t)+' • '+date+'\nCette action archive définitivement le bilan du jour. Les votes MVP doivent être publiés.',[
+            row(button(id('s','confirmClose',t,date),'Confirmer la clôture',ButtonStyle.Danger),button(id('s','home',t),'Annuler'))]));
+    }
+    if(action==='confirmClose'){
+        if(args[0]!==date)throw Error('Date changée. Actualise.');
+        await i.deferUpdate();
+        const p=await require('../commands/session').closeSession(i,t,k,date);
+        return i.editReply({...p,components:[backStaff(t)]});
+    }
+    if(action==='report'){
+        if(args[0]!==date)throw Error('Date changée. Actualise.');
+        await i.deferUpdate();
+        const p=await require('../commands/session').reportPayload(i,t,k,date);
+        return i.editReply({...p,components:[backStaff(t)]});
+    }
+    if(action==='voice'){
+        await i.deferUpdate();
+        const p=await require('../commands/session').voiceReport(i,k,date);
+        return i.editReply({...p,components:[backStaff(t)]});
+    }
+    if(action==='convocations'){
+        const c=session.sameDayCompo(i.guildId,k,date);
+        if(!c)throw Error('Aucune composition publiée aujourd’hui.');
+        await i.deferUpdate();
+        await require('../commands/compo').report(i,c,{followUp:true});
+        return;
+    }
+    throw Error('Action inconnue.');
+}
+async function handle(i){
+    if(!(i.isMessageComponent?.()||i.isModalSubmit?.())||!i.customId?.startsWith(prefix))return false;
+    try{
+        if(!i.inGuild())throw Error('Ce panneau fonctionne uniquement sur un serveur.');
+        const [,scope,action,tok,...args]=i.customId.split(':');
+        if(scope==='player'||scope==='staff'){await open(i,scope==='staff'?'s':'p');return true;}
+        if(!['s','p'].includes(scope))throw Error('Panneau inconnu.');
+        if(scope==='s')isStaffAction(i,action);
+        if(action==='main'&&scope==='s'){await i.update(require('./fluidity').homePayload());return true;}
+        if(action==='teams'){await i.update(teamPicker(i,scope,Number(tok)));return true;}
+        if(action==='choose'){
+            const t=resolve(i,scope,i.values[0]);
+            remember(i,scope,t);
+            await i.update(homeFor(i,scope,t));return true;
+        }
+        const t=resolve(i,scope,tok);
+        if(scope==='s'){await staffAction(i,t,action,args);return true;}
+        if(action==='home'){await i.update(playerHome(i,t));return true;}
+        if(action==='declare'){await i.showModal(declarationModal(t,args[0]));return true;}
+        if(action==='submit'){
+            if(!i.isModalSubmit?.())throw Error('Formulaire requis.');
+            await i.deferReply({flags:ephemeral});
+            const date=session.dateKey(i.fields.getTextInputValue('date').trim());
+            if(date<session.local().date)throw Error('Date passée non autorisée.');
+            const note=i.fields.getTextInputValue('note');
+            session.declare(i.guildId,key(i,t),date,i.id,i.user.id,args[0],note);
+            await i.editReply(payload('DÉCLARATION ENREGISTRÉE',labels[args[0]]+' • '+date+'\nLe staff peut consulter ton dossier. Aucun avertissement n’est modifié automatiquement.',[backPlayer(t)]));
+            return true;
+        }
+        await i.deferUpdate();
+        await i.editReply(await personal(i,t,action));
+    }catch(error){
+        console.error('[SIMPLICITY]',error);
+        const p={content:'⚠️ '+safe(error.message,300),flags:ephemeral,allowedMentions:quiet};
+        // Préserver le panneau si une action a échoué.
+        if(i.deferred&&i.isModalSubmit?.()&&i.customId.includes(':p:submit:'))await i.editReply({content:p.content,allowedMentions:quiet}).catch(()=>{});
+        else if(i.deferred||i.replied)await i.followUp(p).catch(()=>{});
+        else await i.reply(p).catch(()=>{});
+    }
+    return true;
+}
+module.exports={open,handle,playerLanding,eligible,preferred,remember,token,roleMember,staffHome,playerHome,teamPicker};

@@ -134,7 +134,7 @@ async function click(action, values = []) {
     await fluidity.open({ ...interaction, member: nonStaff }); assert.equal(last.flags, 64); assert.match(last.content, /staff/);
     await fluidity.open({ ...interaction, channel: { permissionsFor: () => denied } }); assert.equal(last.flags, 64);
     await fluidity.open(interaction); assert.equal(last.flags, undefined); validateLayout();
-    assert.equal(last.components[0].components[0].data.custom_id, 'fluid:session');
+    assert.equal(last.components[0].components[0].data.custom_id, 'simp:staff');
     await fluidity.handle(interaction); assert.equal(last.flags, 64); validateLayout();
     await click('teamNext'); assert.equal(last.components[0].components[0].data.options.length, 2);
     await click('teamPrev'); await click('team', ['team0']);

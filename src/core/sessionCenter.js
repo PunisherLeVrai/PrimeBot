@@ -77,15 +77,18 @@ function archiveComposition(guild, team, previous, current, actor) {
 }
 function config(guildId, team) {
     const saved = state(guildId).config['team:' + team] || {};
-    return { voiceChannel: null, meeting: '20:45', confirm: '19:45', end: '23:00', auto: false, ...saved };
+    return { voiceChannel: null, meeting: '20:45', confirm: '19:45', end: '23:00', auto: false, autoOpen: false, openDays: [1,2,3,4,5,7], openTime: '08:00', ...saved };
 }
 function configure(guildId, team, values) {
-    for (const k of ['meeting', 'confirm', 'end']) if (values[k] != null) clock(values[k]);
+    for (const k of ['meeting', 'confirm', 'end', 'openTime']) if (values[k] != null) clock(values[k]);
+    if (values.openDays !== undefined && (!Array.isArray(values.openDays) || !values.openDays.length || values.openDays.some(n=>!Number.isInteger(n)||n<1||n>7))) throw Error('Choisis au moins un jour entre 1 et 7.');
+    if(values.openDays) values={...values,openDays:[...new Set(values.openDays)].sort((a,b)=>a-b)};
     return change(guildId, d => {
         const key = 'team:' + team;
         d.config[key] = { ...config(guildId, team), ...values };
         if (d.config[key].auto && !d.config[key].voiceChannel) throw Error('Configure un salon vocal.');
         if (d.config[key].end < d.config[key].meeting) throw Error('La fin doit être après le rendez-vous (même journée).');
+        if(d.config[key].autoOpen && d.config[key].openTime>d.config[key].end)throw Error('L’ouverture doit précéder la fin de session.');
         return d.config[key];
     });
 }
@@ -132,6 +135,7 @@ async function voiceSnapshot(guild, team, date, member, now = Date.now()) {
     const c = sameDayCompo(guild.id, team, date);
     if (!c) throw Error('Aucune composition publiée pour cette date.');
     if (!config(guild.id, team).voiceChannel) throw Error('Salon vocal non configuré.');
+    await readable(guild,c.channelId,member);
     const channel = await readable(guild, config(guild.id, team).voiceChannel, member);
     if (!channel.isVoiceBased?.()) throw Error('Salon vocal invalide.');
     // Ne jamais réutiliser une composition modifiée pendant la lecture du salon.
@@ -227,10 +231,24 @@ function close(guildId, team, date, actor, summary, now = Date.now()) {
         const record = d.sessions[keyOf(team, date)];
         if (!record || record.closedAt) throw Error('Session non ouverte ou déjà terminée.');
         if (summary.date !== date || summary.team !== team) throw Error('Rapport incohérent.');
-        if (summary.mvp.some(p => !p.closed)) throw Error('Un scrutin MVP est encore en cours ou en attente de publication.');
+        if (summary.mvp.some(p => !p.closed) || mvpSummary(guildId,team,date).some(p=>!p.closed)) throw Error('Un scrutin MVP est encore en cours ou en attente de publication.');
         Object.assign(record, { closedAt: now, closedBy: actor, summary });
         return record;
     });
+}
+// Ouverture programmée opt-in : une seule session par date et équipe ; jamais de réouverture.
+function maybeOpenScheduled(guildId, actor, now=Date.now()) {
+    const stamp=local(now);
+    const day=(new Date(stamp.date+'T12:00:00Z').getUTCDay()+6)%7+1;
+    let opened=0;
+    for(const t of systems(guildId)) {
+        const {key}=resolveTeam(guildId,String(t.id));
+        const cfg=config(guildId,key);
+        if(!cfg.autoOpen || !cfg.openDays.includes(day) || stamp.time<cfg.openTime || stamp.time>cfg.end || getSession(guildId,key,stamp.date))continue;
+        open(guildId,key,stamp.date,actor,now);
+        opened++;
+    }
+    return opened;
 }
 let running = false;
 let timer;
@@ -240,10 +258,11 @@ function start(client) {
         if (running || !client.isReady()) return;
         running = true;
         try {
-            const now = local();
+            const timestamp=Date.now(), now = local(timestamp);
             for (const guild of client.guilds.cache.values()) {
                 if (!guild.available || !guild.members.me) continue;
                 try {
+                    maybeOpenScheduled(guild.id,client.user.id,timestamp);
                     const data = state(guild.id);
                     for (const record of Object.values(data.sessions)) {
                         if (record.closedAt || record.date !== now.date || record.voiceScheduled) continue;
@@ -262,4 +281,4 @@ function start(client) {
     timer = setInterval(() => tick().catch(console.error), 60_000);
     timer.unref?.();
 }
-module.exports = { local, dateKey, clock, resolveTeam, state, config, configure, getSession, open, sameDayCompo, classify, voiceSnapshot, saveVoice, declare, declarations, decide, collect, close, start, getDraft, saveDraft, clearDraft, history, archiveComposition };
+module.exports = { local, dateKey, clock, resolveTeam, state, config, configure, getSession, open, sameDayCompo, classify, voiceSnapshot, saveVoice, declare, declarations, decide, collect, close, start, getDraft, saveDraft, clearDraft, history, archiveComposition, maybeOpenScheduled };

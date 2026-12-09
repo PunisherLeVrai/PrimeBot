@@ -30,9 +30,9 @@ function today() {
 }
 function home() {
     return {
-        embeds: [embed('PRIME CENTER • FLUIDITY', 'Le centre de commande du staff.\nChoisis une rubrique pour ouvrir ton propre assistant. Les données internes et confirmations restent privées.\n\nLes boutons de cet accueil restent utilisables après redémarrage.')],
+        embeds: [embed('PRIME CENTER • SIMPLICITY', 'Le centre de commande du staff.\nChoisis une rubrique pour ouvrir ton propre assistant. Les données internes et confirmations restent privées.\n\nLes boutons de cet accueil restent utilisables après redémarrage.')],
         components: [
-            row(button('fluid:session', 'Sessions & compositions', ButtonStyle.Primary), button('fluid:mvp', 'MVP', ButtonStyle.Primary)),
+            row(button('simp:staff', 'Session du jour', ButtonStyle.Primary), button('fluid:mvp', 'MVP', ButtonStyle.Primary)),
             row(button('fluid:roster', 'Effectif, pseudos & discipline'), button('fluid:setup', 'Configuration')),
             row(button('fluid:system', 'État du bot & outils'), button('fluid:control', 'Journal staff'), button('fluid:help', 'Aide'))
         ], allowedMentions: quiet
@@ -71,12 +71,15 @@ function compoKey(guildId, team) {
 }
 
 // Les assistants temporaires ne sont jamais partagés ; les boutons de l'accueil, eux, sont permanents.
-async function assistant(i, initialView) {
+async function assistant(i, initialView, initialTeam) {
+    if(!authorized(i))return reject(i);
     const initialTeams = sessionTeams(i.guildId);
     if (!initialTeams.length) throw Error('Aucune équipe configurée.');
     const prefix = `fluidSession:${i.id}:`;
     const id = action => prefix + action;
-    const state = { team: initialTeams[0].id, day: today(), view: initialView, teamPage: 0, pollPage: 0, formation: null, channel: null, copy: false, candidates: [], source: 'compo', delivery: 'salon', duration: store.get(i.guildId).config.duration || 30, preview: null };
+    const saved=require('./simplicity').preferred(i,'s',initialTeams);
+    const chosen=initialTeams.find(t=>t.id===initialTeam)||saved||initialTeams[0];
+    const state = { team: chosen.id, day: today(), view: initialView, teamPage: Math.floor(initialTeams.indexOf(chosen)/25), pollPage: 0, formation: null, channel: null, copy: false, candidates: [], source: 'compo', delivery: 'salon', duration: store.get(i.guildId).config.duration || 30, preview: null };
     let busy = false, transferred = false;
     const currentTeam = () => resolveTeam(i.guildId, state.team);
     const key = () => compoKey(i.guildId, state.team);
@@ -92,7 +95,7 @@ async function assistant(i, initialView) {
         if (last) rows.push(row(button(id('teamPrev'), 'Équipes ◀', ButtonStyle.Secondary, state.teamPage === 0), button(id('teamNext'), 'Équipes ▶', ButtonStyle.Secondary, state.teamPage === last)));
         return rows;
     }
-    const back = () => row(button(id('session'), 'Sessions'), button(id('mvp'), 'MVP'), button(id('close'), 'Fermer'));
+    const back = () => row(button(id('session'), 'Semaine'), button(id('mvp'), 'MVP'), button('simp:staff','Session du jour'), button(id('close'), 'Fermer'));
     function payload(note = '') {
         const team = currentTeam();
         const composition = getCompo(i.guildId, key());
@@ -119,7 +122,8 @@ async function assistant(i, initialView) {
             title = (state.view === 'dispo' ? 'DISPONIBILITÉS' : 'RAPPEL') + ' • ' + teamName(team);
             const r = state.preview;
             description = `**${DAYS[state.day]}**\n` + (r ? `**${r.total} joueurs** · ${r.yes.length} présents · ${r.no.length} absents · ${r.missing.length} sans réponse · ${r.conflicting.length} contradictoires\n\n✅ Présents\n${mentionList(r.yes, 20)}\n\n❌ Absents\n${mentionList(r.no, 20)}\n\n⏳ Sans réponse\n${mentionList(r.missing, 20)}\n\n⚠️ Réponses multiples\n${mentionList(r.conflicting, 20)}\n\n[Message Discord](${r.message.url})` : 'Actualise pour lire les réponses Discord.');
-            components = [row(button(id('refreshDispo'), 'Actualiser', ButtonStyle.Primary), button(id('session'), 'Retour'))];
+            components = [select('day','Jour',DAYS.map((label,n)=>({label,value:String(n),default:state.day===n}))),row(button(id('refreshDispo'), 'Actualiser', ButtonStyle.Primary), button(id('session'), 'Semaine'), button('simp:staff','Session du jour'))];
+            if(state.view==='dispo')components.push(row(button(id('reminder'),'Relancer les sans-réponse')));
             if (state.view === 'reminder') {
                 components.unshift(select('delivery', 'Mode de rappel', [{ label: 'Salon', value: 'salon' }, { label: 'Messages privés', value: 'mp' }, { label: 'Salon + MP', value: 'both' }].map(x => ({ ...x, default: state.delivery === x.value }))));
                 components.push(row(button(id('confirmReminder'), 'Confirmer l’envoi', ButtonStyle.Danger, !r?.missing.length)));
@@ -134,7 +138,7 @@ async function assistant(i, initialView) {
             components = [...teamRows(), row(button(id('newMvp'), 'Lancer un MVP', ButtonStyle.Success), button(id('ranking'), 'Classement'), button(id('history'), 'Historique'))];
             if (active.length) components.push(select('poll', 'Consulter un scrutin en cours', active.slice(state.pollPage * 25, state.pollPage * 25 + 25).map(p => ({ label: `${p.candidates.length} candidats • ${new Date(p.ends).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' })}`, value: p.id, description: `${Object.keys(p.votes).length} vote(s)` }))));
             // Au plus cinq rangées ; navigation par pages pour les équipes ou les scrutins.
-            const nav = [button(id('session'), 'Sessions'), button(id('close'), 'Fermer')];
+            const nav = [button(id('session'), 'Semaine'), button('simp:staff','Session du jour'), button(id('close'), 'Fermer')];
             if (last) nav.push(button(id('pollPrev'), 'Votes ◀', ButtonStyle.Secondary, state.pollPage === 0), button(id('pollNext'), 'Votes ▶', ButtonStyle.Secondary, state.pollPage === last));
             components.push(row(...nav));
         } else if (state.view === 'newMvp') {
@@ -154,7 +158,12 @@ async function assistant(i, initialView) {
         }
         return { embeds: [embed(title, description + (note ? `\n\n${safe(note, 350)}` : '')).setTimestamp()], components, allowedMentions: quiet };
     }
-    await i.reply({ ...payload(), flags: ephemeral });
+    if(initialView==='dispo') {
+        await i.deferReply({flags:ephemeral});
+        let note='';
+        try { const system=currentTeam(); await checkedChannel(i,system.disposChannelId); state.preview=await liveStatus(i.guild,system,state.day); } catch(error) { note=String(error.message); }
+        await i.editReply(payload(note));
+    } else await i.reply({ ...payload(), flags: ephemeral });
     const message = await i.fetchReply();
     activeAssistants.add(i.id);
     const collector = message.createMessageComponentCollector({ filter: c => c.customId.startsWith(prefix), time: 12 * 60 * 1000 });
@@ -171,20 +180,20 @@ async function assistant(i, initialView) {
                 session: ['team','teamPrev','teamNext','day','dispo','reminder','compositions','sessionReport','session','mvp','close'],
                 compositions: ['newCompo','copyCompo','editCompo','compoReport','session','mvp','close'],
                 formation: ['formation0','formation1','channel','startCompo','compositions'],
-                dispo: ['refreshDispo','session'],
-                reminder: ['refreshDispo','session','delivery','confirmReminder'],
+                dispo: ['refreshDispo','session','reminder','day'],
+                reminder: ['refreshDispo','session','delivery','confirmReminder','day'],
                 mvp: ['team','teamPrev','teamNext','pollPrev','pollNext','newMvp','ranking','history','poll','session','close'],
                 newMvp: ['source','candidates','candidateRole','duration','publishMvp','mvp'],
                 ranking: ['session','mvp','close'], history: ['session','mvp','close']
             };
             if (!validActions[state.view]?.includes(action)) throw Error('Action expirée : utilise les boutons actuels.');
             if (action === 'close') { await c.editReply({ content: 'Panneau fermé.', embeds: [], components: [] }); transferred = true; collector.stop('closed'); return; }
-            if (action === 'team') { resolveTeam(i.guildId, selected); state.team = selected; state.pollPage = 0; state.preview = null; }
+            if (action === 'team') { resolveTeam(i.guildId, selected); state.team = selected; require('./simplicity').remember(c,'s',currentTeam()); state.pollPage = 0; state.preview = null; }
             else if (action === 'teamPrev') state.teamPage = Math.max(0, state.teamPage - 1);
             else if (action === 'teamNext') state.teamPage++;
             else if (action === 'pollPrev') state.pollPage = Math.max(0, state.pollPage - 1);
             else if (action === 'pollNext') state.pollPage++;
-            else if (action === 'day') { const day = Number(selected); if (!Number.isInteger(day) || day < 0 || day > 6) throw Error('Jour invalide.'); state.day = day; }
+            else if (action === 'day') { const day = Number(selected); if (!Number.isInteger(day) || day < 0 || day > 6) throw Error('Jour invalide.'); state.day = day; state.preview = null; if(['dispo','reminder'].includes(state.view)){ const system=currentTeam(); await checkedChannel(c,system.disposChannelId); state.preview=await liveStatus(i.guild,system,day); } }
             else if (['session', 'mvp', 'compositions', 'ranking', 'history'].includes(action)) go(action);
             else if (['dispo', 'reminder', 'refreshDispo'].includes(action)) {
                 if (action !== 'refreshDispo') go(action);
@@ -283,9 +292,12 @@ async function handle(i) {
     else if (action === 'roster') await require('../commands/prime').openTools(i);
     else if (action === 'setup') await require('../commands/setup').execute(i, { privateMode: true });
     else if (action === 'control') await require('../commands/control').open(i);
-    else if (action === 'system') await i.reply({ embeds: [embed('PRIME • SYSTÈME', `Latence WebSocket : **${Math.round(i.client.ws.ping)} ms**\nCommandes chargées : **${i.client.commands.size}**\n\n/health — diagnostic détaillé\n/diagnostic — vérification configuration\n/export_config — sauvegarde\n/automations_plus — automations`) ], flags: ephemeral, allowedMentions: quiet });
-    else if (action === 'help') await i.reply({ embeds: [embed('PRIME • AIDE', '**Sessions** : équipe, jour, disponibilités, composition, rappels et bilan du jour. /session : contrôle vocal, déclarations, archivage.\n**MVP** : lancement, votes actifs, historique.\n**Effectif** : annuaire, discipline, pseudos et rapports.\n**Configuration** : paramètres existants.\nLes commandes slash restent disponibles. Les assistants privés expirent ; ouvre-les à nouveau depuis PRIME.')], flags: ephemeral });
+    else if (action === 'system') await i.reply({ embeds: [embed('PRIME • SYSTÈME', `Latence WebSocket : **${Math.round(i.client.ws.ping)} ms**\nCommandes chargées : **${i.client.commands.size}**\nLes outils restent soumis aux permissions habituelles.`)], components:[row(button('fluid:export','Exporter la configuration'),button('fluid:health','État de santé'),button('fluid:diagnostic','Diagnostic')),row(button('fluid:control','Journal staff'),button('fluid:setup','Configuration'))], flags:ephemeral, allowedMentions:quiet });
+    else if (action === 'export') await require('../commands/export_config').execute(i);
+    else if (action === 'health') await require('../commands/health').execute(i);
+    else if (action === 'diagnostic') await require('../commands/diagnostic').execute(i);
+    else if (action === 'help') await i.reply({ embeds: [embed('PRIME • AIDE', '**Session du jour** : équipe mémorisée, disponibilités, convocations, composition, vocal, déclarations et bilan. Les joueurs disposent de /moi.\n**MVP** : lancement, votes actifs, historique.\n**Effectif** : annuaire, discipline, pseudos et rapports.\n**Configuration** : paramètres existants.\nLes commandes slash restent disponibles. Les assistants privés expirent ; ouvre-les à nouveau depuis PRIME.')], flags: ephemeral });
     else await i.reply({ content: 'Action inconnue.', flags: ephemeral });
     return true;
 }
-module.exports = { open, handle, today, compoKey };
+module.exports = { open, handle, today, compoKey, openAssistant: assistant, homePayload: home };
