@@ -1,0 +1,265 @@
+// SESSION 3.5 — état persistant, isolé par serveur, équipe et date de Paris.
+// Extension du stockage MVP existant : les sauvegardes CONTROL couvrent ces données.
+const store = require('./mvpStore');
+const { systems } = require('./primeReminder');
+const { teams } = require('./staffTools');
+const { liveStatus } = require('./primeLive');
+const { fetchReactionUsers } = require('./reactionService');
+const { PermissionFlagsBits } = require('discord.js');
+
+const zone = 'Europe/Paris';
+const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
+function local(now = Date.now()) {
+    const p = Object.fromEntries(formatter.formatToParts(new Date(now)).map(x => [x.type, x.value]));
+    return { date: p.year + '-' + p.month + '-' + p.day, time: p.hour + ':' + p.minute };
+}
+function dateKey(input, now = Date.now()) {
+    const value = input || local(now).date;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw Error('Date attendue : AAAA-MM-JJ.');
+    const d = new Date(value + 'T12:00:00Z');
+    if (!Number.isFinite(+d) || d.toISOString().slice(0, 10) !== value) throw Error('Date invalide.');
+    return value;
+}
+function clock(value) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw Error('Horaire attendu : HH:MM.');
+    return value;
+}
+function resolveTeam(guildId, value) {
+    const list = systems(guildId);
+    const system = value ? list.find(t => String(t.id) === String(value)) : list[0];
+    if (!system) throw Error('Équipe introuvable.');
+    return { system, key: String(system.id) === 'default' && !teams(guildId).length ? 'principal' : String(system.id) };
+}
+function state(guildId) {
+    return store.get(guildId).session35 || { config: {}, sessions: {}, declarations: {} };
+}
+function change(guildId, fn) {
+    return store.change(guildId, guild => {
+        const data = guild.session35 ||= { config: {}, sessions: {}, declarations: {} };
+        return fn(data);
+    });
+}
+const keyOf = (team, date) => date + '|' + team;
+const draftKey = (team, userId) => 'draft:' + team + ':' + userId;
+function getDraft(guildId, team, userId) {
+    return state(guildId).drafts?.[draftKey(team, userId)] || null;
+}
+function saveDraft(guildId, team, userId, draft) {
+    return change(guildId, d => {
+        const drafts = d.drafts ||= {};
+        const now = Date.now();
+        // Un brouillon par membre et équipe, conservé sept jours sans activité.
+        for (const [k,v] of Object.entries(drafts)) if (now - v.at > 7 * 86400000) delete drafts[k];
+        drafts[draftKey(team, userId)] = { ...draft, at: now };
+    });
+}
+function clearDraft(guildId, team, userId) {
+    return change(guildId, d => { if (d.drafts) delete d.drafts[draftKey(team,userId)]; });
+}
+function history(guildId, team) {
+    return state(guildId).compoHistory?.['team:' + team] || [];
+}
+// À appeler dans la même transaction synchrone que la publication de la compo.
+function archiveComposition(guild, team, previous, current, actor) {
+    const d = guild.session35 ||= { config: {}, sessions: {}, declarations: {} };
+    const h = d.compoHistory ||= {};
+    const list = h['team:' + team] ||= [];
+    function add(c, by) {
+        if (!c?.messageId || !Array.isArray(c.ids) || list.some(x => x.messageId === c.messageId && x.at === c.at)) return;
+        list.unshift({ formation: c.formation, ids: [...c.ids], at: c.at, channelId: c.channelId, messageId: c.messageId, actor: by || null });
+    }
+    add(previous, null);
+    add(current, actor);
+    h['team:' + team] = list.slice(0,100);
+}
+function config(guildId, team) {
+    const saved = state(guildId).config['team:' + team] || {};
+    return { voiceChannel: null, meeting: '20:45', confirm: '19:45', end: '23:00', auto: false, ...saved };
+}
+function configure(guildId, team, values) {
+    for (const k of ['meeting', 'confirm', 'end']) if (values[k] != null) clock(values[k]);
+    return change(guildId, d => {
+        const key = 'team:' + team;
+        d.config[key] = { ...config(guildId, team), ...values };
+        if (d.config[key].auto && !d.config[key].voiceChannel) throw Error('Configure un salon vocal.');
+        if (d.config[key].end < d.config[key].meeting) throw Error('La fin doit être après le rendez-vous (même journée).');
+        return d.config[key];
+    });
+}
+function getSession(guildId, team, date) {
+    return state(guildId).sessions[keyOf(team, date)] || null;
+}
+function open(guildId, team, date, actor, now = Date.now()) {
+    return change(guildId, d => {
+        const key = keyOf(team, date);
+        if (d.sessions[key]) throw Error('Une session existe déjà pour cette date et cette équipe.');
+        const record = { team, date, openedAt: now, openedBy: actor, voice: null, closedAt: null };
+        d.sessions[key] = record;
+        return record;
+    });
+}
+function sameDayCompo(guildId, team, date) {
+    const c = store.get(guildId).compos?.[team];
+    if (!c?.messageId || !c.channelId || !Array.isArray(c.ids)) return null;
+    // Le timestamp du message initial reste inchangé lorsqu'une compo est éditée.
+    if (!/^\d{17,20}$/.test(c.messageId)) return null;
+    const published = Number((BigInt(c.messageId) >> 22n) + 1420070400000n);
+    return local(published).date === date ? c : null;
+}
+function classify(ids, reactions) {
+    const players = new Set(ids.filter(Boolean));
+    const union = new Set([...players, ...reactions.flatMap(set => [...set])]);
+    const groups = { yes: [], no: [], substitute: [], missing: [], conflicting: [] };
+    const labels = ['yes', 'no', 'substitute'];
+    for (const id of union) {
+        const matches = reactions.map((set, n) => set.has(id) ? n : -1).filter(n => n !== -1);
+        groups[matches.length > 1 ? 'conflicting' : matches.length ? labels[matches[0]] : 'missing'].push(id);
+    }
+    return groups;
+}
+async function readable(guild, id, member) {
+    const c = await guild.channels.fetch(id);
+    if (!c || String(c.guildId) !== String(guild.id) || !c.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel)) {
+        throw Error('Salon inaccessible.');
+    }
+    return c;
+}
+async function voiceSnapshot(guild, team, date, member, now = Date.now()) {
+    if (!guild.available || !guild.client.isReady()) throw Error('État vocal non disponible.');
+    const c = sameDayCompo(guild.id, team, date);
+    if (!c) throw Error('Aucune composition publiée pour cette date.');
+    if (!config(guild.id, team).voiceChannel) throw Error('Salon vocal non configuré.');
+    const channel = await readable(guild, config(guild.id, team).voiceChannel, member);
+    if (!channel.isVoiceBased?.()) throw Error('Salon vocal invalide.');
+    // Ne jamais réutiliser une composition modifiée pendant la lecture du salon.
+    const current = sameDayCompo(guild.id, team, date);
+    if (!current || current.messageId !== c.messageId || current.at !== c.at) throw Error('Composition modifiée : réessaie.');
+    const result = { at: now, channelId: channel.id, messageId: c.messageId, compoAt: c.at, present: [], other: [], absent: [] };
+    for (const id of new Set(c.ids.filter(Boolean))) {
+        const voice = guild.voiceStates.cache.get(id)?.channelId;
+        result[voice === channel.id ? 'present' : voice ? 'other' : 'absent'].push(id);
+    }
+    return result;
+}
+function saveVoice(guildId, team, date, snapshot, scheduled = false) {
+    return change(guildId, d => {
+        const record = d.sessions[keyOf(team, date)];
+        if (!record || record.closedAt) throw Error('Session non ouverte ou terminée.');
+        if (scheduled && !record.voiceScheduled) record.voiceScheduled = snapshot;
+        if (!record.voice || snapshot.at >= record.voice.at) record.voice = snapshot;
+        return record;
+    });
+}
+function declare(guildId, team, date, id, userId, type, note, now = Date.now()) {
+    if (!['retard','absence','prolongee','depart'].includes(type)) throw Error('Type de déclaration invalide.');
+    return change(guildId, d => {
+        if (Object.hasOwn(d.declarations, id)) throw Error('Déclaration déjà enregistrée.');
+        const entry = { id, team, date, userId, type, note: String(note || '').slice(0, 350), at: now, status: 'pending' };
+        d.declarations[id] = entry;
+        return entry;
+    });
+}
+function declarations(guildId, team, date) {
+    return Object.values(state(guildId).declarations).filter(d => d.team === team && d.date === date).sort((a,b) => b.at - a.at);
+}
+function decide(guildId, team, id, actor, status, now = Date.now()) {
+    if (!['accepted','refused'].includes(status)) throw Error('Décision invalide.');
+    return change(guildId, d => {
+        const entry = d.declarations[id];
+        if (!entry || entry.team !== team) throw Error('Déclaration introuvable pour cette équipe.');
+        if (entry.status !== 'pending') throw Error('Cette déclaration a déjà été traitée.');
+        Object.assign(entry, { status, decidedBy: actor, decidedAt: now });
+        return entry;
+    });
+}
+function mvpSummary(guildId, team, date) {
+    return Object.values(store.get(guildId).polls || {}).filter(p => String(p.team) === team && Number.isFinite(p.started) && local(p.started).date === date).map(p => {
+        const closed = Boolean(p.closed && p.published);
+        const counts = closed ? store.results(p).counts : {};
+        const scores = [...new Set(Object.values(counts).filter(n => n > 0))].sort((a,b)=>b-a).slice(0,3);
+        return { id: p.id, closed, ends: p.ends, channelId: p.resultChannel || p.channel,
+            podium: scores.map(score => Object.keys(counts).filter(id => counts[id] === score)) };
+    });
+}
+async function collect(guild, system, team, date, member, now = Date.now()) {
+    const record = getSession(guild.id, team, date);
+    if (record?.closedAt) return record.summary;
+    const result = { date, team, at: now, config: config(guild.id, team), availability: null, composition: null, voice: null, declarations: {}, mvp: [], errors: [] };
+    if (date === local(now).date) {
+        try {
+            await readable(guild, system.disposChannelId, member);
+            const day = (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7;
+            const live = await liveStatus(guild, system, day);
+            result.availability = { total: live.total, present: live.yes.length, absent: live.no.length, missing: live.missing.length, conflicting: live.conflicting.length };
+        } catch { result.errors.push('Disponibilités non vérifiables.'); }
+    } else result.errors.push('Disponibilités en direct non consultées pour une autre date.');
+    const c = sameDayCompo(guild.id, team, date);
+    if (c) {
+        try {
+            const channel = await readable(guild, c.channelId, member);
+            const msg = await channel.messages.fetch({ message: c.messageId, force: true });
+            const reactions = [];
+            for (const emoji of ['✅','❌','🎽']) {
+                const reaction = msg.reactions.cache.find(r => r.emoji.name === emoji);
+                reactions.push(reaction ? await fetchReactionUsers(reaction) : new Set());
+            }
+            const latest = sameDayCompo(guild.id, team, date);
+            if (!latest || latest.messageId !== c.messageId || latest.at !== c.at) throw Error('Composition modifiée.');
+            const groups = classify(c.ids, reactions);
+            result.composition = { id: c.messageId, formation: c.formation, players: [...new Set(c.ids.filter(Boolean))], groups };
+            const saved = getSession(guild.id, team, date)?.voice;
+            if (saved && saved.messageId === c.messageId && saved.compoAt === c.at) {
+                try { await readable(guild, saved.channelId, member); result.voice = saved; }
+                catch { result.errors.push('Contrôle vocal inaccessible.'); }
+            } else if (saved) result.errors.push('Composition modifiée depuis le contrôle vocal.');
+        } catch { result.errors.push('Réactions de composition non vérifiables.'); }
+    }
+    const items = declarations(guild.id, team, date);
+    for (const status of ['pending','accepted','refused']) result.declarations[status] = items.filter(d => d.status === status).length;
+    result.mvp = mvpSummary(guild.id, team, date);
+    return result;
+}
+function close(guildId, team, date, actor, summary, now = Date.now()) {
+    return change(guildId, d => {
+        const record = d.sessions[keyOf(team, date)];
+        if (!record || record.closedAt) throw Error('Session non ouverte ou déjà terminée.');
+        if (summary.date !== date || summary.team !== team) throw Error('Rapport incohérent.');
+        if (summary.mvp.some(p => !p.closed)) throw Error('Un scrutin MVP est encore en cours ou en attente de publication.');
+        Object.assign(record, { closedAt: now, closedBy: actor, summary });
+        return record;
+    });
+}
+let running = false;
+let timer;
+function start(client) {
+    if (timer) return;
+    async function tick() {
+        if (running || !client.isReady()) return;
+        running = true;
+        try {
+            const now = local();
+            for (const guild of client.guilds.cache.values()) {
+                if (!guild.available || !guild.members.me) continue;
+                try {
+                    const data = state(guild.id);
+                    for (const record of Object.values(data.sessions)) {
+                        if (record.closedAt || record.date !== now.date || record.voiceScheduled) continue;
+                        const cfg = config(guild.id, record.team);
+                        if (!cfg.auto || now.time < cfg.meeting || now.time > cfg.end) continue;
+                        try {
+                            const snap = await voiceSnapshot(guild, record.team, record.date, guild.members.me);
+                            saveVoice(guild.id, record.team, record.date, snap, true);
+                        } catch (error) { console.error('[SESSION][VOICE]', guild.id, record.team, error.message); }
+                    }
+                } catch (error) { console.error('[SESSION][VOICE]', guild.id, error.message); }
+            }
+        } finally { running = false; }
+    }
+    // Une lecture par session, après le rendez-vous, uniquement si activation explicite.
+    timer = setInterval(() => tick().catch(console.error), 60_000);
+    timer.unref?.();
+}
+module.exports = { local, dateKey, clock, resolveTeam, state, config, configure, getSession, open, sameDayCompo, classify, voiceSnapshot, saveVoice, declare, declarations, decide, collect, close, start, getDraft, saveDraft, clearDraft, history, archiveComposition };

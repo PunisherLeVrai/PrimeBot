@@ -100,7 +100,7 @@ async function assistant(i, initialView) {
         if (state.view === 'session') {
             title = 'SESSION • ' + teamName(team);
             description = `**${DAYS[state.day] || 'Aujourd’hui'}**\nDisponibilités : ${team.dispoMessageIds?.[state.day] ? 'message configuré' : 'à configurer'}\nComposition : ${composition ? `${composition.ids.filter(Boolean).length}/11 joueurs · <t:${Math.floor(composition.at / 1000)}:R>` : 'aucune'}\nMVP actifs : ${polls(i.guildId, key()).length}`;
-            components = [...teamRows(), select('day', 'Jour de la semaine', DAYS.map((label, n) => ({ label, value: String(n), default: state.day === n }))), row(button(id('dispo'), 'Rapport disponibilités', ButtonStyle.Primary), button(id('reminder'), 'Rappel'), button(id('compositions'), 'Compositions')), back()];
+            components = [...teamRows(), select('day', 'Jour de la semaine', DAYS.map((label, n) => ({ label, value: String(n), default: state.day === n }))), row(button(id('dispo'), 'Rapport disponibilités', ButtonStyle.Primary), button(id('reminder'), 'Rappel'), button(id('compositions'), 'Compositions'), button(id('sessionReport'), 'Bilan du jour')), back()];
         } else if (state.view === 'compositions') {
             title = 'COMPOSITIONS • ' + teamName(team);
             description = composition ? `Dernière composition : **${require('../commands/compo').formationLabel(composition.formation)}** · ${composition.ids.filter(Boolean).length}/11\n<t:${Math.floor(composition.at / 1000)}:F>` : 'Aucune composition enregistrée.';
@@ -168,7 +168,7 @@ async function assistant(i, initialView) {
             const selected = c.values?.[0];
             // Refuser une action issue d'une ancienne page ou d'un double clic tardif.
             const validActions = {
-                session: ['team','teamPrev','teamNext','day','dispo','reminder','compositions','session','mvp','close'],
+                session: ['team','teamPrev','teamNext','day','dispo','reminder','compositions','sessionReport','session','mvp','close'],
                 compositions: ['newCompo','copyCompo','editCompo','compoReport','session','mvp','close'],
                 formation: ['formation0','formation1','channel','startCompo','compositions'],
                 dispo: ['refreshDispo','session'],
@@ -192,6 +192,12 @@ async function assistant(i, initialView) {
                 const system = currentTeam();
                 await checkedChannel(c, system.disposChannelId);
                 state.preview = await liveStatus(i.guild, system, state.day);
+            } else if (action === 'sessionReport') {
+                // Le bilan journalier est distinct des messages hebdomadaires de disponibilités.
+                const session = require('./sessionCenter');
+                const date = session.local().date;
+                const payload = await require('../commands/session').reportPayload(c, currentTeam(), key(), date);
+                await c.followUp({ ...payload, flags: ephemeral }); return;
             } else if (action === 'delivery') { if (!['salon','mp','both'].includes(selected)) throw Error('Mode invalide.'); state.delivery = selected; }
             else if (action === 'confirmReminder') {
                 if (state.view !== 'reminder' || !state.preview) throw Error('Actualise le rapport avant l’envoi.');
@@ -278,7 +284,7 @@ async function handle(i) {
     else if (action === 'setup') await require('../commands/setup').execute(i, { privateMode: true });
     else if (action === 'control') await require('../commands/control').open(i);
     else if (action === 'system') await i.reply({ embeds: [embed('PRIME • SYSTÈME', `Latence WebSocket : **${Math.round(i.client.ws.ping)} ms**\nCommandes chargées : **${i.client.commands.size}**\n\n/health — diagnostic détaillé\n/diagnostic — vérification configuration\n/export_config — sauvegarde\n/automations_plus — automations`) ], flags: ephemeral, allowedMentions: quiet });
-    else if (action === 'help') await i.reply({ embeds: [embed('PRIME • AIDE', '**Sessions** : équipe, jour, disponibilités, composition et rappels.\n**MVP** : lancement, votes actifs, historique.\n**Effectif** : annuaire, discipline, pseudos et rapports.\n**Configuration** : paramètres existants.\nLes commandes slash restent disponibles. Les assistants privés expirent ; ouvre-les à nouveau depuis PRIME.')], flags: ephemeral });
+    else if (action === 'help') await i.reply({ embeds: [embed('PRIME • AIDE', '**Sessions** : équipe, jour, disponibilités, composition, rappels et bilan du jour. /session : contrôle vocal, déclarations, archivage.\n**MVP** : lancement, votes actifs, historique.\n**Effectif** : annuaire, discipline, pseudos et rapports.\n**Configuration** : paramètres existants.\nLes commandes slash restent disponibles. Les assistants privés expirent ; ouvre-les à nouveau depuis PRIME.')], flags: ephemeral });
     else await i.reply({ content: 'Action inconnue.', flags: ephemeral });
     return true;
 }
