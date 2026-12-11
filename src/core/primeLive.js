@@ -10,7 +10,7 @@ async function liveStatus(guild, system, day) {
   const channel = await guild.channels.fetch(channelId);
   if (!channel?.isTextBased?.() || !channel.messages?.fetch) throw new Error('Salon inaccessible.');
   const message = await channel.messages.fetch({ message: messageId, force: true });
-  const roleIds = system.playerRoleIds || [];
+  const roleIds = (system.playerRoleIds || []).filter(id=>String(id)!==String(guild.id));
   if (!roleIds.length) throw new Error('Aucun rôle joueur configuré pour cette équipe.');
   const members = await fetchMembers(guild);
   const players = [...members.values()].filter(m => !m.user.bot && roleIds.some(id => m.roles.cache.has(id)));
@@ -20,14 +20,11 @@ async function liveStatus(guild, system, day) {
     if (!reaction) continue;
     for (const id of await fetchReactionUsers(reaction)) reacted[i].add(id);
   }
-  const yes = [], no = [], missing = [], conflicting = [];
-  for (const m of players) {
-    if (reacted[0].has(m.id) && reacted[1].has(m.id)) conflicting.push(m);
-    else if (reacted[0].has(m.id)) yes.push(m);
-    else if (reacted[1].has(m.id)) no.push(m);
-    else missing.push(m);
-  }
-  return { channel, message, yes, no, missing, conflicting, total: players.length, system, day };
+  const groups=require('./availabilityGroups').classify(players.map(m=>m.id),reacted[0],reacted[1]);
+  // Les répondants externes restent identifiables, même s'ils ont quitté le serveur.
+  const expected=new Map(players.map(m=>[m.id,m]));
+  const toMembers=ids=>ids.map(id=>members.get(id)||expected.get(id)||{id});
+  return { channel,message,...Object.fromEntries(Object.entries(groups).map(([k,ids])=>[k,toMembers(ids)])),total:players.length,system,day };
 }
 function mentionList(members, max = 12) {
   const list = members.slice(0, max).map(m => `<@${m.id}>`).join(' · ');

@@ -19,6 +19,7 @@ const quiet = { parse: [] }, ephemeral = MessageFlags.Ephemeral;
 const prefix = 'simp:';
 const labels = { retard:'Retard', absence:'Absence exceptionnelle', prolongee:'Absence prolongée', depart:'Départ anticipé' };
 const statuses = { pending:'En attente', accepted:'Validée', refused:'Refusée', withdrawn:'Retirée' };
+const decisionInfo=d=>d.decidedBy?'\nTraité par <@'+d.decidedBy+'>'+(d.decidedAt?' · <t:'+Math.floor(d.decidedAt/1000)+':f>':'')+(d.decisionReason?'\nMotif : '+safe(d.decisionReason,250):''):'';
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const button = (id,label,style=ButtonStyle.Secondary,disabled=false) =>
     new ButtonBuilder().setCustomId(prefix+id).setLabel(label).setStyle(style).setDisabled(disabled);
@@ -122,7 +123,7 @@ function staffDetails(i,t,note='') {
         row(button(id('s','declarations',t,date,0),'Retards & absences'),button(id('s','mvp',t),'MVP'),button(id('s','report',t,date),'Bilan du jour')),
         row(button(id('s','open',t,date),'Ouvrir',ButtonStyle.Success,Boolean(rec)),button(id('s','close',t,date),'Terminer',ButtonStyle.Danger,!rec||Boolean(rec.closedAt)),button(id('s','details',t),'Actualiser')),
         row(button('s:teams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'s').length<2),button(id('s','week',t),'Vue semaine'),button(id('s','settings',t),'Réglages',ButtonStyle.Secondary,!admin(i))),
-        row(button('s:archive:'+token(t.id),'Bilans archivés'),button(id('s','pendingSessions',t),'Sessions à terminer'),button(id('s','voiceDates',t),'Historique vocal'),button(id('s','home',t),'Ma soirée'))
+        row(button('s:archive:'+token(t.id),'Bilans archivés'),button(id('s','pendingSessions',t),'Sessions à terminer'),button(id('s','voiceDates',t),'Historique vocal'),button(id('s','cleanupRoles',t,date),'Rôle Convoqué'),button(id('s','home',t),'Ma soirée'))
     ]);
 }
 function teamPicker(i,scope,page) {
@@ -200,13 +201,13 @@ async function personal(i,t,action) {
 }
 function myDeclarations(i,t,page=0,note=''){
     const k=key(i,t),all=Object.values(session.state(i.guildId).declarations).filter(d=>d.team===k&&d.userId===i.user.id).sort((a,b)=>b.at-a.at);
-    const max=Math.max(0,Math.ceil(all.length/8)-1);
+    const max=Math.max(0,Math.ceil(all.length/5)-1);
     if(!Number.isInteger(page)||page<0||page>max)throw Error('Page invalide.');
-    const items=all.slice(page*8,page*8+8),available=items.filter(d=>session.canWithdraw(i.guildId,k,d,i.user.id));
+    const items=all.slice(page*5,page*5+5),available=items.filter(d=>session.canWithdraw(i.guildId,k,d,i.user.id));
     const rows=[];
     if(available.length)rows.push(row(select(id('p','withdrawPick',t),'Retirer une déclaration',available.map(d=>({label:d.date+' · '+labels[d.type],description:statuses[d.status],value:d.id})))));
     rows.push(row(button(id('p','withdrawPage',t,page-1),'Précédent',ButtonStyle.Secondary,page===0),button(id('p','withdrawPage',t,page+1),'Suivant',ButtonStyle.Secondary,page===max),button(id('p','home',t),'Retour')));
-    return payload('MES DÉCLARATIONS', 'Page '+(page+1)+'/'+(max+1)+'\n\n'+(items.map(d=>d.date+' • '+labels[d.type]+' • '+statuses[d.status]+'\n'+safe(d.note||'Aucune précision',300)).join('\n\n')||'Aucune déclaration.')+(note?'\n\n'+safe(note,250):''),rows);
+    return payload('MES DÉCLARATIONS', 'Page '+(page+1)+'/'+(max+1)+'\n\n'+(items.map(d=>d.date+' • '+labels[d.type]+' • '+statuses[d.status]+'\n' +safe(d.note||'Aucune précision',300)+decisionInfo(d)).join('\n\n')||'Aucune déclaration.')+(note?'\n\n'+safe(note,250):''),rows);
 }
 async function notifyWithdrawal(i,t,d){
     const channelId=t.reportChannelId||getGuildConfig(i.guildId)?.staffReportsChannelId;
@@ -297,10 +298,10 @@ function declarationsPayload(i,t,date,page,note=''){
     if(!Number.isInteger(page)||page<0||page>max)throw Error('Page invalide.');
     const items=all.slice(page*5,page*5+5), pending=items.filter(d=>d.status==='pending');
     const rows=[];
-    if(pending.length)rows.push(row(select(id('s','pickDecl',t,date),'Choisir un dossier à traiter',pending.map(d=>({label:labels[d.type]+' · dossier '+d.id,value:d.id})))));
+    if(pending.length)rows.push(row(select(id('s','pickDecl',t,date),'Choisir un dossier à traiter',pending.map(d=>({label:safe(labels[d.type]+' · '+(i.guild?.members?.cache?.get(d.userId)?.displayName||d.userId),100),value:d.id})))));
     rows.push(row(button(id('s','declarations',t,date,page-1),'Précédent',ButtonStyle.Secondary,page===0),button(id('s','declarations',t,date,page+1),'Suivant',ButtonStyle.Secondary,page===max),button(id('s','declarations',t,date,page),'Actualiser')));
     rows.push(backStaff(t));
-    return payload('RETARDS & ABSENCES',date+' · page '+(page+1)+'/'+(max+1)+'\n\n'+(items.map(d=>'<@'+d.userId+'> • '+labels[d.type]+' • '+statuses[d.status]+'\n'+safe(d.note||'Aucune précision',350)).join('\n\n')||'Aucune déclaration.')+(note?'\n\n'+safe(note,200):''),rows);
+    return payload('RETARDS & ABSENCES',date+' · page '+(page+1)+'/'+(max+1)+'\n\n'+(items.map(d=>'<@'+d.userId+'> • '+labels[d.type]+' • '+statuses[d.status]+'\n' +safe(d.note||'Aucune précision',350)+decisionInfo(d)).join('\n\n')||'Aucune déclaration.')+(note?'\n\n'+safe(note,200):''),rows);
 }
 function archivePayload(i,t){
     const records=Object.values(session.state(i.guildId).sessions).filter(r=>r.team===key(i,t)&&r.closedAt).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,25);
@@ -312,7 +313,7 @@ function clubPayload(i,t){
     const a=admin(i);
     return payload('MON CLUB','**'+heading(t)+'**\nParamètres de session par équipe. Le MVP reste configuré pour le serveur entier. Les autres paramètres ouvrent les assistants existants.',[
         row(button(id('s','settings',t),'Sessions & horaires',ButtonStyle.Primary,!a),button(id('s','mvpSettings',t),'MVP',ButtonStyle.Secondary,!a)),
-        row(new ButtonBuilder().setCustomId('fluid:setup').setLabel('Rôles, équipes & automations').setStyle(ButtonStyle.Secondary).setDisabled(!a)),
+        row(new ButtonBuilder().setCustomId('fluid:setup').setLabel('Rôles, équipes & automations').setStyle(ButtonStyle.Secondary).setDisabled(!a),new ButtonBuilder().setCustomId('dash:automation').setLabel('Centre des automatisations').setStyle(ButtonStyle.Secondary)),
         row(button('s:clubTeams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'s').length<2),button('s:main','Accueil PRIME'))
     ]);
 }
@@ -362,6 +363,20 @@ function isStaffAction(i,action){
 async function staffAction(i,t,action,args){
     const k=key(i,t),date=session.local().date;
     if(action==='home')return i.update(staffHome(i,t));
+    if(action==='availability'){
+        await i.deferUpdate();const day=(new Date(date+'T12:00:00Z').getUTCDay()+6)%7;
+        return i.editReply(await require('./dashboardUI').availability(i,t,day));
+    }
+    if(action==='cleanupRoles'){
+        await i.deferUpdate();const target=session.dateKey(args[0]);
+        const cleanup=require('./convocationCleanup');
+        return i.editReply(payload('RÔLE CONVOQUÉ',target+'\n'+cleanup.describe(cleanup.status(i.guildId,k,target)),[row(button(id('s','retryCleanup',t,target),'Retenter les retraits',ButtonStyle.Primary,!cleanup.status(i.guildId,k,target)?.pending?.length),button(id('s','home',t),'Ma soirée'))]));
+    }
+    if(action==='retryCleanup'){
+        const target=session.dateKey(args[0]);await i.deferUpdate();
+        const cleanup=require('./convocationCleanup');await cleanup.run(i.guild,{team:k,date:target,force:true});
+        return i.editReply(payload('RÔLE CONVOQUÉ',target+'\n'+cleanup.describe(cleanup.status(i.guildId,k,target)),[row(button(id('s','cleanupRoles',t,target),'Actualiser'),button(id('s','home',t),'Ma soirée'))]));
+    }
     if(action==='details')return i.update(staffDetails(i,t));
     if(['availability','compo','quickCompo','quickMvp','mvp','week'].includes(action)){
         const view={availability:'dispo',compo:'compositions',quickCompo:'quickCompo',quickMvp:'quickMvp',mvp:'mvp',week:'session'}[action];
@@ -513,7 +528,14 @@ async function staffAction(i,t,action,args){
     if(action==='decide'){
         const d=session.declarations(i.guildId,k,session.dateKey(args[0])).find(x=>x.id===args[1]&&x.status==='pending');
         if(!d)throw Error('Dossier déjà traité ou introuvable.');
-        session.decide(i.guildId,k,d.id,i.user.id,args[2]);
+        if(!['accepted','refused'].includes(args[2]))throw Error('Décision invalide.');
+        return i.showModal(new ModalBuilder().setCustomId(prefix+id('s','decisionSave',t,d.date,d.id,args[2])).setTitle(args[2]==='accepted'?'Valider la déclaration':'Refuser la déclaration').addComponents(input('reason','Motif facultatif (visible par le joueur)',TextInputStyle.Paragraph,false,250,'')));
+    }
+    if(action==='decisionSave'){
+        if(!i.isModalSubmit?.()||!i.isFromMessage?.())throw Error('Formulaire requis.');
+        const d=session.declarations(i.guildId,k,session.dateKey(args[0])).find(x=>x.id===args[1]&&x.status==='pending');
+        if(!d)throw Error('Dossier déjà traité ou introuvable.');
+        session.decide(i.guildId,k,d.id,i.user.id,args[2],Date.now(),i.fields.getTextInputValue('reason'));
         log(i.guildId,i.user.id,'session.decision',d.id,{team:k,status:args[2]});
         return i.update(declarationsPayload(i,t,d.date,0,'Dossier traité.'));
     }

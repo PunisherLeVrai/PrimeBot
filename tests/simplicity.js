@@ -74,7 +74,11 @@ async function run(load,createHash){
     await simple.handle(revoked);assert(revoked.out.content.includes('accès retiré'),'rôle revérifié au formulaire');
     const decision=interaction({staff:true,customId:'simp:s:decide:'+tok+':'+date+':'+submit.id+':accepted'});
     await simple.handle(decision);
+    assert(decision.modal?.data.setTitle==='Valider la déclaration','confirmation avec motif');
+    const save=interaction({staff:true,customId:'simp:s:decisionSave:'+tok+':'+date+':'+submit.id+':accepted',isModalSubmit:()=>true,isFromMessage:()=>true,fields:{getTextInputValue:()=> 'Motif staff'}});
+    await simple.handle(save);
     equal(session.declarations(guildId,'team0',date)[0].status,'accepted','décision sans saisie ID');
+    equal(session.declarations(guildId,'team0',date)[0].decisionReason,'Motif staff','motif enregistré');
     const open=interaction({staff:true,customId:'simp:s:open:'+tok+':'+date});
     await simple.handle(open);assert(session.getSession(guildId,'team0',date),'ouverture bouton');
     const close=interaction({staff:true,customId:'simp:s:close:'+tok+':'+date});

@@ -24,19 +24,12 @@ const DAYS = [
 
 let PSEUDO_LISTENER_READY = false;
 
+const ledger=require('../core/automationLedger');
 function dayIndexFromDate(date = new Date()) {
-  return date.getDay() === 0
-    ? 6
-    : date.getDay() - 1;
+  return (ledger.local(date).weekday+6)%7;
 }
 
-function dateKey(date = new Date()) {
-  return `${date.getFullYear()}-${String(
-    date.getMonth() + 1
-  ).padStart(2, "0")}-${String(
-    date.getDate()
-  ).padStart(2, "0")}`;
-}
+function dateKey(date = new Date()) { return ledger.local(date).date; }
 
 function sleep(ms) {
   return new Promise((resolve) =>
@@ -882,11 +875,8 @@ async function runCheckDispoForGuild(
         )
       );
 
-    const missing =
-      [...playerIds].filter(
-        (id) =>
-          !result.reactedIds.has(id)
-      );
+    const groups=require('../core/availabilityGroups').classify(playerIds,result.yesIds,result.noIds);
+    const missing=groups.missing;
 
     embed
       .setDescription(
@@ -895,12 +885,18 @@ async function runCheckDispoForGuild(
       )
       .addFields(
         {
-          name: `🟩 Présents (${result.yesIds.length})`,
-          value: mentionList(result.yesIds),
+          name: `🟩 Disponibles (${groups.yes.length})`,
+          value: mentionList(groups.yes),
         },
         {
-          name: `🟥 Absents (${result.noIds.length})`,
-          value: mentionList(result.noIds),
+          name: `🟥 Indisponibles (${groups.no.length})`,
+          value: mentionList(groups.no),
+        },
+        {
+          name:`⚠️ Réponses multiples (${groups.conflicting.length})`,value:mentionList(groups.conflicting),
+        },
+        {
+          name:`Hors effectif (${groups.outside.length})`,value:mentionList(groups.outside),
         },
         {
           name: `🟦 Sans réaction (${missing.length})`,
@@ -909,12 +905,12 @@ async function runCheckDispoForGuild(
       );
   }
 
-  await reportChannel
-    .send({
-      embeds: [embed],
-    })
-    .catch(() => null);
-
+  // Les listes complètes sont jointes sans ping si un groupe dépasse l'embed.
+  const files=[];
+  if(result.ok){const g=require('../core/availabilityGroups').classify(result.players.keys(),result.yesIds,result.noIds);
+    if(Object.values(g).some(a=>a.length>40))files.push({attachment:Buffer.from(['Disponibles','Indisponibles','Réponses multiples','Sans réponse','Hors effectif'].map((label,n)=>label+'\n'+g[['yes','no','conflicting','missing','outside'][n]].join('\n')).join('\n\n'),'utf8'),name:'disponibilites-completes.txt'});
+  }
+  await reportChannel.send({embeds:[embed],files,allowedMentions:{parse:[]}});
   return result;
 }
 
@@ -987,7 +983,7 @@ async function runRappelDispoForGuild(
         repliedUser: false,
       },
     })
-    .catch(() => null);
+    ;
 
   return {
     ...result,
@@ -1121,6 +1117,10 @@ async function runAvertissementForGuild(
       } else if (discipline.wasPlayerProcessed(guild.id, member.id, today)) {
         alreadyProcessedIds.push(member.id);
       } else {
+        // Réservation persistante AVANT le premier appel Discord : un incident ne doit
+        // pas déclencher une montée supplémentaire dans une autre équipe.
+        if(dateKey()!==today)throw Error('Date changée : sanction annulée.');
+        discipline.markPlayerProcessed(guild.id,member.id,today,config._dispoId||'principal');
         const currentLevel =
           currentIndexes.length
             ? Math.max(...currentIndexes)
@@ -1155,32 +1155,12 @@ async function runAvertissementForGuild(
           }
 
           maxLevelIds.push(member.id);
-          discipline.markPlayerProcessed(guild.id, member.id, today, config._dispoId || "principal");
         } else {
-          if (currentIndexes.length) {
-            await member.roles.remove(
-              currentIndexes.map(
-                (index) =>
-                  warningRoleIds[index]
-              ),
-              `PRIME — montée niveau ${targetLevel + 1}`
-            );
-          }
-
-          await member.roles.add(
-            warningRoleIds[targetLevel],
-            `PRIME — disponibilité non renseignée (${result.dayLabel})`
-          );
-
-          levelAddedIds[targetLevel].push(
-            member.id
-          );
-          discipline.recordWarning(guild.id, member.id, targetLevel + 1, {
-            source: "automation",
-            availabilityId: config._dispoId || "principal",
-            date: today,
-          });
-          discipline.markPlayerProcessed(guild.id, member.id, today, config._dispoId || "principal");
+          // Attribuer d'abord le niveau cible, puis nettoyer les anciens niveaux.
+          await member.roles.add(warningRoleIds[targetLevel], 'PRIME — disponibilité non renseignée ('+result.dayLabel+')');
+          levelAddedIds[targetLevel].push(member.id);
+          discipline.recordWarning(guild.id,member.id,targetLevel+1,{source:'automation',availabilityId:config._dispoId||'principal',date:today});
+          if(currentIndexes.length)await member.roles.remove(currentIndexes.map(n=>warningRoleIds[n]),'PRIME — nettoyage anciens niveaux');
         }
       }
     } catch {
@@ -1377,13 +1357,7 @@ function parseHHMM(value) {
     : null;
 }
 
-function minuteKey(date = new Date()) {
-  return (
-    `${dateKey(date).replaceAll("-", "")}` +
-    `${String(date.getHours()).padStart(2, "0")}` +
-    `${String(date.getMinutes()).padStart(2, "0")}`
-  );
-}
+function minuteKey(date = new Date()) { const p=ledger.local(date);return p.date+'T'+p.time; }
 
 function startAutomationRunner(
   client,
@@ -1423,15 +1397,15 @@ function startAutomationRunner(
       if (!client?.guilds?.cache) return;
 
       const now = new Date();
-      const keyNow = minuteKey(now);
+      const keyNow = minuteKey(now), paris=ledger.local(now);
 
       const {
         getGuildConfig,
       } = require("../core/guildConfig");
 
       // Audit hebdomadaire non destructif des anciennes configurations.
-      const weeklyKey = `${now.getFullYear()}-${Math.floor((now - new Date(now.getFullYear(), 0, 1)) / 604800000)}`;
-      if (now.getDay() === 1 && now.getHours() === 9 && now.getMinutes() === 5 && lastOrphanScan !== weeklyKey) {
+      const weeklyKey=paris.date;
+      if (paris.weekday === 1 && paris.hour === 9 && paris.minute === 5 && lastOrphanScan !== weeklyKey) {
         lastOrphanScan = weeklyKey;
         const { orphanedGuildIds } = require("../core/integrityMonitor");
         const orphaned = orphanedGuildIds(client);
@@ -1443,18 +1417,23 @@ function startAutomationRunner(
       }
 
       for (const guild of client.guilds.cache.values()) {
+        if(!guild.available||!guild.members.me)continue;
         const config =
           getGuildConfig(guild.id);
 
         // Contrôle d'intégrité quotidien, même si les automations de présence sont coupées.
-        if (now.getHours() === 9 && now.getMinutes() === 0 && lastIntegrity.get(guild.id) !== dateKey(now)) {
+        if (paris.hour === 9 && paris.minute === 0 && lastIntegrity.get(guild.id) !== dateKey(now)) {
           lastIntegrity.set(guild.id, dateKey(now));
           const { inspectGuild } = require("../core/integrityMonitor");
-          const anomalies = await inspectGuild(guild, config || {}).catch(error => [String(error.message)]);
-          if (anomalies.length && config?.staffReportsChannelId) {
-            const report = await guild.channels.fetch(config.staffReportsChannelId).catch(() => null);
-            if (report?.isTextBased?.() && require("../core/staffVisibility").isStaffChannel(report, guild)) await report.send({ content: `**PRIME — anomalies de configuration**\n${anomalies.slice(0, 35).map(x => `• ${x}`).join("\n")}`.slice(0, 1900), allowedMentions: { parse: [] } }).catch(() => {});
-          }
+          await ledger.once(guild.id,'server','integrity',paris.date,async()=>{
+            const anomalies=await inspectGuild(guild,config||{});
+            if(anomalies.length&&config?.staffReportsChannelId){
+              const report=await guild.channels.fetch(config.staffReportsChannelId);
+              if(!report?.isTextBased?.()||!require('../core/staffVisibility').isStaffChannel(report,guild))return {ok:false,reason:'invalid_report_channel'};
+              await report.send({content:('**PRIME — anomalies de configuration**\n'+anomalies.slice(0,35).map(x=>'• '+x).join('\n')).slice(0,1900),allowedMentions:{parse:[]}});
+            }
+            return {ok:true};
+          });
         }
 
         if (!config?.automations?.enabled) {
@@ -1463,7 +1442,7 @@ function startAutomationRunner(
 
         if (
           config.automations.pseudo?.enabled &&
-          now.getMinutes() ===
+          paris.minute ===
             (Number.isInteger(
               config.automations.pseudo.minute
             )
@@ -1481,15 +1460,7 @@ function startAutomationRunner(
               keyNow
             );
 
-            await runPseudoForGuild(
-              guild,
-              config,
-              {
-                scanLimit,
-                throttleMs: throttleMsPseudo,
-                requirePseudoChannel: true,
-              }
-            );
+            await ledger.once(guild.id,'server','pseudo',keyNow,()=>runPseudoForGuild(guild,config,{scanLimit,throttleMs:throttleMsPseudo,requirePseudoChannel:true}));
           }
         }
 
@@ -1546,12 +1517,12 @@ function startAutomationRunner(
           const chance = dispoConfig.automations.derniereChance || {};
           if (chance.enabled && lastCheckTime) {
             const minutesBefore = Math.max(5, Math.min(180, Number(chance.minutesBefore) || 30));
-            const targetMinute = (lastCheckTime.hours * 60 + lastCheckTime.minutes - minutesBefore + 1440) % 1440;
-            if (now.getHours() * 60 + now.getMinutes() === targetMinute) {
+            const targetMinute = lastCheckTime.hours * 60 + lastCheckTime.minutes - minutesBefore;
+            if (paris.hour * 60 + paris.minute === targetMinute) {
               const key = `${guild.id}:${dispo.id}:lastChance`;
               if (lastRun.get(key) !== keyNow) {
                 lastRun.set(key, keyNow);
-                await runRappelDispoForGuild(guild, dispoConfig);
+                await ledger.once(guild.id,String(dispo.id),'lastChance',keyNow,()=>runRappelDispoForGuild(guild,dispoConfig));
               }
             }
           }
@@ -1583,8 +1554,8 @@ function startAutomationRunner(
 
               if (
                 !parsed ||
-                parsed.hours !== now.getHours() ||
-                parsed.minutes !== now.getMinutes()
+                parsed.hours !== paris.hour ||
+                parsed.minutes !== paris.minute
               ) {
                 continue;
               }
@@ -1601,16 +1572,13 @@ function startAutomationRunner(
                   keyNow
                 );
 
-                await runner(
-                  guild,
-                  dispoConfig
-                );
-                if (name === "check") {
-                  const sorted = [...(dispoConfig.automations.checkDispo.times || [])].sort();
-                  if (time === sorted.at(-1)) {
-                    await archiveAvailability(guild, dispoConfig);
+                await ledger.once(guild.id,String(dispo.id),name,keyNow,async()=>{
+                  const result=await runner(guild,dispoConfig);
+                  if(name==='check'&&time===[...(dispoConfig.automations.checkDispo.times||[])].sort().at(-1)){
+                    await ledger.once(guild.id,String(dispo.id),'archiveAvailability',paris.date,()=>archiveAvailability(guild,dispoConfig));
                   }
-                }
+                  return result;
+                });
               }
             }
           }
@@ -1640,8 +1608,8 @@ function startAutomationRunner(
 
             if (
               parsed &&
-              parsed.hours === now.getHours() &&
-              parsed.minutes === now.getMinutes()
+              parsed.hours === paris.hour &&
+              parsed.minutes === paris.minute
             ) {
               const key =
                 `${guild.id}:${dispo.id}:avertissement:${lastTime}`;
@@ -1655,14 +1623,9 @@ function startAutomationRunner(
                   keyNow
                 );
 
-                await runAvertissementForGuild(
-                  guild,
-                  dispoConfig,
-                  {
-                    throttleMs:
-                      throttleMsAvertissement,
-                  }
-                );
+                // Relecture de l'heure réelle : ne jamais appliquer une sanction depuis un tick ancien.
+                const currentClock=ledger.local();
+                if(currentClock.date===paris.date&&currentClock.hour*60+currentClock.minute<=paris.hour*60+paris.minute+10)await ledger.once(guild.id,String(dispo.id),'warning',paris.date,()=>runAvertissementForGuild(guild,dispoConfig,{throttleMs:throttleMsAvertissement}));
               }
             }
           }
@@ -1698,16 +1661,16 @@ async function archiveAvailability(guild, config) {
   const result = await getPlayersAndReactions(guild, config);
   if (!result.ok) return result;
   const history = require("../core/dispoHistory");
-  const yes = [...(result.yesIds || result.presentIds || [])];
-  const no = [...(result.noIds || result.absentIds || [])];
   const reacted = [...result.reactedIds];
   const players = [...result.players.keys()];
+  const groups=require('../core/availabilityGroups').classify(players,result.yesIds||[],result.noIds||[]);
+  const {yes,no,conflicting,outside}=groups;
   return history.archive(guild.id, config._dispoId || "principal", dateKey(), {
     players,
     yes,
-    no,
+    no, conflicting, outside,
     reacted,
-    missing: players.filter(id => !result.reactedIds.has(id)),
+    missing: groups.missing,
   });
 }
 

@@ -202,7 +202,7 @@ async function report(i, composition, { followUp = false } = {}) {
 }
 
 // Une seule publication simultanée par serveur, pour protéger les rôles partagés.
-const publishing = new Set();
+const publishing = require('../core/compoLock');
 function lineupFor(formation, initial) {
     const posts = m.formations[formation].split(' ');
     const oldPosts = initial && m.formations[initial.formation]?.split(' ');
@@ -311,6 +311,9 @@ async function editSession(i, options) {
                         publishing.add(i.guildId);
                         try {
                             const current = store.get(i.guildId).compos[team];
+                            const today=session.local().date;
+                            if(session.getSession(i.guildId,team,today)?.closedAt)throw Error('La session du jour est clôturée. Publie la prochaine composition à la date de sa session.');
+                            if(existing&&require('../core/convocationCleanup').isClosedVersion(store.get(i.guildId),team,current))throw Error('Cette composition est archivée. Crée une nouvelle composition.');
                             if (JSON.stringify(current) !== JSON.stringify(baseline)) throw Error('La composition a changé. Relance la commande.');
                             const channel = targetChannel || i.channel;
                             if (!channel.permissionsFor(c.member)?.has(PermissionFlagsBits.ViewChannel) || !channel.permissionsFor(c.member)?.has(PermissionFlagsBits.SendMessages)) throw Error('Salon de publication inaccessible.');
@@ -360,9 +363,8 @@ async function editSession(i, options) {
                                 catch (e) { failures.push('Attribution ' + id); console.error('[COMPO]', e); }
                             }
                             if (current?.roleId) {
-                                const active = Object.values(store.get(i.guildId).compos);
                                 for (const id of current.ids.filter(Boolean)) {
-                                    if (active.some(c => c.roleId === current.roleId && c.ids.includes(id))) continue;
+                                    if (require('../core/convocationCleanup').needed(store.get(i.guildId),current.roleId,id)) continue;
                                     try { const member = await i.guild.members.fetch(id); await member.roles.remove(current.roleId, 'Fin de convocation PRIME'); }
                                     catch (e) { failures.push('Retrait ' + id); console.error('[COMPO]', e); }
                                 }

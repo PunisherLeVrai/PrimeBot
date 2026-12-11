@@ -185,13 +185,13 @@ function withdraw(guildId,team,id,userId,now=Date.now()){
 function declarations(guildId, team, date) {
     return Object.values(state(guildId).declarations).filter(d => d.team === team && d.date === date).sort((a,b) => b.at - a.at);
 }
-function decide(guildId, team, id, actor, status, now = Date.now()) {
+function decide(guildId, team, id, actor, status, now = Date.now(), reason = '') {
     if (!['accepted','refused'].includes(status)) throw Error('Décision invalide.');
     return change(guildId, d => {
         const entry = d.declarations[id];
         if (!entry || entry.team !== team) throw Error('Déclaration introuvable pour cette équipe.');
         if (entry.status !== 'pending') throw Error('Cette déclaration a déjà été traitée.');
-        Object.assign(entry, { status, decidedBy: actor, decidedAt: now });
+        Object.assign(entry, { status, decidedBy: actor, decidedAt: now, decisionReason: String(reason||'').trim().slice(0,350) });
         return entry;
     });
 }
@@ -213,7 +213,7 @@ async function collect(guild, system, team, date, member, now = Date.now()) {
             await readable(guild, system.disposChannelId, member);
             const day = (new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7;
             const live = await liveStatus(guild, system, day);
-            result.availability = { total: live.total, present: live.yes.length, absent: live.no.length, missing: live.missing.length, conflicting: live.conflicting.length };
+            result.availability = { total: live.total, present: (live.expectedYes||live.yes).length, absent: (live.expectedNo||live.no).length, missing: live.missing.length, conflicting: (live.expectedConflicting||live.conflicting).length, respondents: live.yes.length+live.no.length+live.conflicting.length, outside: live.outside?.length||0, multipleAll:live.conflicting.length };
         } catch { result.errors.push('Disponibilités non vérifiables.'); }
     } else result.errors.push('Disponibilités en direct non consultées pour une autre date.');
     const c = sameDayCompo(guild.id, team, date);
@@ -229,7 +229,7 @@ async function collect(guild, system, team, date, member, now = Date.now()) {
             const latest = sameDayCompo(guild.id, team, date);
             if (!latest || latest.messageId !== c.messageId || latest.at !== c.at) throw Error('Composition modifiée.');
             const groups = classify(c.ids, reactions);
-            result.composition = { id: c.messageId, channelId: c.channelId, compoAt: c.at, formation: c.formation, players: [...new Set(c.ids.filter(Boolean))], groups };
+            result.composition = { id: c.messageId, channelId: c.channelId, compoAt: c.at, formation: c.formation, roleId:c.roleId||null, players: [...new Set(c.ids.filter(Boolean))], groups };
             const saved = getSession(guild.id, team, date)?.voice;
             if (saved && saved.messageId === c.messageId && saved.compoAt === c.at) {
                 try { await readable(guild, saved.channelId, member); result.voice = saved; }
@@ -256,6 +256,13 @@ function close(guildId, team, date, actor, summary, now = Date.now()) {
         if (!record || record.closedAt) throw Error('Session non ouverte ou déjà terminée.');
         if (summary.date !== date || summary.team !== team) throw Error('Rapport incohérent.');
         if (summary.mvp.some(p => !p.closed) || mvpSummary(guildId,team,date).some(p=>!p.closed)) throw Error('Un scrutin MVP est encore en cours ou en attente de publication.');
+        // Le job est enregistré dans la même transaction que la clôture. Aucune action Discord ici.
+        const c=store.get(guildId).compos?.[team],current=sameDayCompo(guildId,team,date);
+        if(current&&Object.hasOwn(summary,'composition')&&(!summary.composition||current.messageId!==summary.composition.id||current.at!==summary.composition.compoAt))throw Error('La composition a changé. Actualise le bilan.');
+        if(Object.hasOwn(summary,'composition')&&require('./compoLock').has(guildId))throw Error('Une publication de composition est en cours. Réessaie.');
+        if(c?.roleId&&summary.composition&&c.messageId===summary.composition.id&&c.at===summary.composition.compoAt){
+            record.roleCleanup=require('./convocationCleanup').makeJob(guildId,team,date,summary,now);
+        }
         Object.assign(record, { closedAt: now, closedBy: actor, summary });
         return record;
     });
@@ -336,6 +343,8 @@ function start(client) {
                     try{require('./voiceControl').sampleGuild(guild,Date.now());}catch(error){console.error('[VOCAL V2]',guild.id,error.message);}
                     await maybeAutoArchive(guild,client.user.id,timestamp);
                     try{await require('./trialCenter').notifyDue(guild,Date.now());}catch(error){console.error('[TEST CENTER][ALERT]',guild.id,error.message);}
+                    try{await require('./convocationCleanup').run(guild);}catch(error){console.error('[SESSION][ROLE_CLEANUP]',guild.id,error.message);}
+                    try{await require('./dashboardUI').refreshInstalled(guild);}catch(error){console.error('[DASHBOARD]',guild.id,error.message);}
                 } catch (error) { console.error('[SESSION][VOICE]', guild.id, error.message); }
             }
         } finally { running = false; }

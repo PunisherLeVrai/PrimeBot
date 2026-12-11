@@ -21,21 +21,22 @@ const id=(action,t,...args)=>[action,tid(t),...args].join(':');
 function team(i,tok){const matches=simple().eligible(i,'s').filter(t=>tid(t)===tok);if(matches.length!==1)throw Error('Équipe introuvable.');return matches[0];}
 function home(i,t,view='active',page=0){
     const all=trials.list(i.guildId,key(i,t)),date=session.local().date;
-    if(!['active','history','due'].includes(view))throw Error('Vue invalide.');
-    const items=all.filter(d=>view==='active'?d.status==='active':view==='due'?d.status==='active'&&d.endDate<=date:d.status!=='active');
+    if(!['active','waiting','history','due'].includes(view))throw Error('Vue invalide.');
+    const items=all.filter(d=>view==='active'?d.status==='active':view==='waiting'?d.status==='waiting':view==='due'?d.status==='active'&&d.endDate<=date:!['active','waiting'].includes(d.status));
     const max=Math.max(0,Math.ceil(items.length/10)-1);
     if(!Number.isInteger(page)||page<0||page>max)throw Error('Page invalide.');
-    const rows=[row(b(id('new',t),'Nouveau joueur test',ButtonStyle.Success),b(id('tab',t,'active',0),'En cours'),b(id('tab',t,'due',0),'Échéances ('+all.filter(d=>d.status==='active'&&d.endDate<=date).length+')'),b(id('tab',t,'history',0),'Historique'),b(id('settings',t),'Réglages',ButtonStyle.Secondary,!admin(i)))];
+    const rows=[row(b(id('new',t),'Ajouter un joueur',ButtonStyle.Success),b(id('tab',t,'waiting',0),'En attente'),b(id('tab',t,'active',0),'En test'),b(id('tab',t,'due',0),'Décisions à prendre ('+all.filter(d=>d.status==='active'&&d.endDate<=date).length+')')),row(b(id('tab',t,'history',0),'Historique'),b(id('settings',t),'Réglages',ButtonStyle.Secondary,!admin(i)))];
     const visible=items.slice(page*10,page*10+10);
     if(visible.length)rows.push(row(sel(id('pick',t),'Ouvrir un dossier',visible.map(d=>({label:safe(trials.statuses[d.status]+' · '+(i.guild?.members?.cache?.get(d.userId)?.displayName||d.userId),100),description:safe(d.position||d.endDate,100),value:d.id})))));
     rows.push(row(b(id('list',t,view,page-1),'Précédent',ButtonStyle.Secondary,page===0),b(id('list',t,view,page+1),'Suivant',ButtonStyle.Secondary,page===max),b('teams:0','Équipe'),b('effectif','Retour effectif')));
-    return p('PRIME • TEST CENTER','**'+name(t)+'**\n'+all.filter(d=>d.status==='active').length+' en test · '+all.filter(d=>d.status==='recruited').length+' recruté(s) · '+all.filter(d=>d.status==='refused').length+' refusé(s)\n'+(view==='due'?'À échéance ou en retard':view==='history'?'Historique':'Tests en cours')+' • page '+(page+1)+'/'+(max+1)+'\n\n'+(visible.map(d=>'<@'+d.userId+'> · '+trials.statuses[d.status]+' · '+safe(d.position,60)+' · échéance '+d.endDate).join('\n')||'Aucun dossier.'),rows);
+    return p('PRIME • RECRUITMENT CENTER','**'+name(t)+'**\n'+all.filter(d=>d.status==='waiting').length+' en attente · '+all.filter(d=>d.status==='active').length+' en test · '+all.filter(d=>d.status==='recruited').length+' recruté(s) · '+all.filter(d=>d.status==='refused').length+' refusé(s)\n'+(view==='due'?'À échéance ou en retard':view==='history'?'Historique':view==='waiting'?'En attente de démarrage':'Tests en cours')+' • page '+(page+1)+'/'+(max+1)+'\n\n'+(visible.map(d=>'<@'+d.userId+'> · '+trials.statuses[d.status]+' · '+safe(d.position,60)+(d.status==='waiting'?' · test à démarrer':' · échéance '+d.endDate)).join('\n')||'Aucun dossier.'),rows);
 }
 function dossier(i,t,d){
     const m=trials.metrics(i.guildId,d),last=d.evaluations.at(-1), active=d.status==='active';
-    const lines=['<@'+d.userId+'> · **'+trials.statuses[d.status]+'**','Équipe : '+name(t),'Postes : '+safe(d.position,60),'Plateforme : '+safe(d.platform,40),'Du '+d.startDate+' au '+d.endDate,'Responsable : <@'+d.ownerId+'>','','Sessions archivées de l’équipe : '+m.sessionsArchived,'Convocations constatées : '+m.convocations,'Présence vocale observée : '+m.voiceObserved+' / '+m.voiceTracked+' session(s) suivie(s)','Temps estimé en vocal : '+m.presentMinutes+' min','Écarts au rendez-vous : '+m.lateObserved+' · aucune présence observée : '+m.noPresenceObserved,'Déclarations validées : '+m.acceptedDeclarations,'Ces données ne prouvent pas la participation aux matchs ni une absence réelle.','','Évaluations : '+d.evaluations.length];
-    if(last)lines.push(...Object.entries(last.scores).map(([k,v])=>k+' : '+v+'/10'),safe(last.note||'Aucune note',500));
+    const lines=['<@'+d.userId+'> · **'+trials.statuses[d.status]+'**','Équipe : '+name(t),'Postes : '+safe(d.position,60),'Plateforme : '+safe(d.platform,40),(d.status==='waiting'?'Test à démarrer · '+(d.plannedDays||7)+' jours prévus':'Du '+d.startDate+' au '+d.endDate),'Responsable : <@'+d.ownerId+'>','Expérience : '+safe(d.experience||'Non renseignée',150),'Disponibilités annoncées : '+safe(d.availability||'Non renseignées',100),'','Sessions archivées de l’équipe : '+m.sessionsArchived,'Convocations constatées : '+m.convocations,'Présence vocale observée : '+m.voiceObserved+' / '+m.voiceTracked+' session(s) suivie(s)','Temps estimé en vocal : '+m.presentMinutes+' min','Écarts au rendez-vous : '+m.lateObserved+' · aucune présence observée : '+m.noPresenceObserved,'Déclarations validées : '+m.acceptedDeclarations,'Ces données ne prouvent pas la participation aux matchs ni une absence réelle.','','Évaluations : '+d.evaluations.length];
+    if(last)lines.push('Évaluation par <@'+last.actor+'>',...Object.entries(last.scores).map(([k,v])=>k+' : '+v+'/10'),safe(last.note||'Aucune note',500));
     if(d.history.length)lines.push('Dernière décision : '+safe(d.history.at(-1).status),safe(d.history.at(-1).note||'Aucune précision',500));
+    if(d.status==='waiting')return p('DOSSIER RECRUTEMENT',lines.join('\n'),[row(b(id('startTrial',t,d.id),'Démarrer le test',ButtonStyle.Success),b(id('cancelWaiting',t,d.id),'Refuser',ButtonStyle.Danger)),row(b(id('tab',t,'waiting',0),'Retour'))]);
     return p('DOSSIER JOUEUR TEST',lines.join('\n'),[
         row(b(id('evaluate',t,d.id),'Évaluer',ButtonStyle.Primary,!active),b(id('evaluations',t,d.id,0),'Évaluations')),
         row(b(id('decision',t,d.id,'recruited'),'Recruter',ButtonStyle.Success,!active),b(id('decision',t,d.id,'extend'),'Prolonger',ButtonStyle.Secondary,!active),b(id('decision',t,d.id,'backup'),'Dépannage',ButtonStyle.Secondary,!active),b(id('decision',t,d.id,'refused'),'Refuser',ButtonStyle.Danger,!active)),
@@ -65,7 +66,7 @@ function effectif(){return p('MON EFFECTIF','Choisis une rubrique. Les dossiers 
     row(b('test','Joueurs en test',ButtonStyle.Primary),new ButtonBuilder().setCustomId('fluid:roster').setLabel('Effectif, pseudos et discipline').setStyle(ButtonStyle.Secondary)),
     row(new ButtonBuilder().setCustomId('simp:staff').setLabel('Ma soirée').setStyle(ButtonStyle.Secondary))
 ]);}
-async function open(i){if(!authorized(i))return reject(i);const t=simple().preferred(i,'s');if(!t)return i.reply({content:'Aucune équipe configurée.',flags:eph});return i.reply({...home(i,t),flags:eph});}
+async function open(i){if(!authorized(i))return reject(i);const t=simple().preferred(i,'s');if(!t)return i.reply({content:'Aucune équipe configurée.',flags:eph});const all=trials.list(i.guildId,key(i,t)),date=session.local().date;const view=all.some(d=>d.status==='active'&&d.endDate<=date)?'due':all.some(d=>d.status==='waiting')?'waiting':'active';return i.reply({...home(i,t,view),flags:eph});}
 async function handle(i){
     if(!(i.isMessageComponent?.()||i.isModalSubmit?.())||!i.customId?.startsWith('cc:'))return false;
     try{
@@ -107,7 +108,7 @@ async function handle(i){
         if(action==='newUser'){
             const uid=i.values[0];
             if(!/^\d{17,20}$/.test(uid)||i.users?.get(uid)?.bot)throw Error('Joueur invalide.');
-            await i.showModal(new ModalBuilder().setCustomId('cc:'+id('create',t,uid)).setTitle('Nouveau joueur test').addComponents(input('positions','Poste principal et secondaires',60),input('platform','Plateforme',40,'',false,false),input('days','Durée en jours (1 à 90)',2,'7')));return true;
+            await i.showModal(new ModalBuilder().setCustomId('cc:'+id('create',t,uid)).setTitle('Nouveau joueur test').addComponents(input('positions','Poste principal et secondaires',60),input('platform','Plateforme',40,'',false,false),input('days','Durée en jours (1 à 90)',2,'7'),input('experience','Expérience et ancien club',150,'',true,false),input('availability','Disponibilités habituelles',100,'',false,false)));return true;
         }
         if(action==='create'){
             if(!i.isModalSubmit?.())throw Error('Formulaire requis.');
@@ -115,7 +116,7 @@ async function handle(i){
             const member=await i.guild.members.fetch(args[0]);
             if(!member||member.user.bot)throw Error('Joueur invalide.');
             const f=n=>i.fields.getTextInputValue(n);
-            const d=trials.create(i.guildId,k,i.id,member.id,i.user.id,{position:f('positions'),platform:f('platform'),days:f('days')});
+            const d=trials.create(i.guildId,k,i.id,member.id,i.user.id,{position:f('positions'),platform:f('platform'),days:f('days'),experience:f('experience'),availability:f('availability'),waiting:true});
             log(i.guildId,i.user.id,'trial.create',d.id,{team:k});
             await i.editReply(dossier(i,t,d));return true;
         }
@@ -126,6 +127,19 @@ async function handle(i){
             if(!Number.isInteger(page)||page<0||page>max)throw Error('Page invalide.');
             const lines=[...d.evaluations].reverse().slice(page*4,page*4+4).map(e=>'<t:'+Math.floor(e.at/1000)+':f> · <@'+e.actor+'>\n'+Object.entries(e.scores).map(([k,v])=>k+' '+v+'/10').join(' · ')+'\n'+safe(e.note,500));
             await i.update(p('ÉVALUATIONS',lines.join('\n\n')||'Aucune évaluation.',[row(b(id('evaluations',t,d.id,page-1),'Précédent',ButtonStyle.Secondary,page===0),b(id('evaluations',t,d.id,page+1),'Suivant',ButtonStyle.Secondary,page===max),b(id('pickId',t,d.id),'Retour'))]));return true;
+        }
+        if(action==='startTrial'){
+            const started=trials.startTrial(i.guildId,k,d.id,i.user.id);log(i.guildId,i.user.id,'trial.start',d.id,{team:k});
+            await i.update(dossier(i,t,started));return true;
+        }
+        if(action==='cancelWaiting'){
+            if(d.status!=='waiting')throw Error('Dossier non disponible.');
+            await i.showModal(new ModalBuilder().setCustomId('cc:'+id('cancelSave',t,d.id)).setTitle('Refuser la candidature').addComponents(input('note','Motif facultatif',500,'',true,false)));return true;
+        }
+        if(action==='cancelSave'){
+            if(!i.isModalSubmit?.()||d.status!=='waiting')throw Error('Dossier non disponible.');
+            await i.deferReply({flags:eph});const saved=trials.cancelWaiting(i.guildId,k,d.id,i.user.id,i.fields.getTextInputValue('note'));
+            log(i.guildId,i.user.id,'trial.refuse',d.id,{team:k});await i.editReply(dossier(i,t,saved));return true;
         }
         if(d.status!=='active')throw Error('Dossier clôturé.');
         if(action==='roleConfirm'){

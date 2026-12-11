@@ -51,7 +51,7 @@ async function run(load){
         './primeLive':{liveStatus:async guild=>{if(guild.id==='readFail')throw Error('lecture impossible');return {total:2,yes:ids,no:[],missing:[],conflicting:[]};}},
         './reactionService':{fetchReactionUsers:async r=>r.users},
         'discord.js':{PermissionFlagsBits:{ViewChannel:1}},
-        './oneTouch':one,'./primeAudit':{log:(...args)=>logs.push(args)}
+        './oneTouch':one,'./primeAudit':{log:(...args)=>logs.push(args)},'./compoLock':new Set()
     },FixedDate);
     const messageId=String((BigInt(now-3600000)-1420070400000n)<<22n);
     function fixture(guildId,{autoArchive=true,withMvp=true,pending=false,voice=false,changed=false}={}){

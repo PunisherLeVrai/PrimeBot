@@ -14,6 +14,7 @@ const timeOption = (o, name, label) => o.setName(name).setDescription(label + ' 
 const labels = { retard: 'Retard', absence: 'Absence', prolongee: 'Absence prolongée', depart: 'Départ anticipé' };
 const statusLabels = { pending: 'En attente', accepted: 'Validée', refused: 'Refusée', withdrawn: 'Retirée' };
 const tags = ids => ids.map(id => '<@' + id + '>').join(' · ') || 'Aucun';
+const decisionInfo=d=>d.decidedBy?'\nTraité par <@'+d.decidedBy+'>'+(d.decidedAt?' · <t:'+Math.floor(d.decidedAt/1000)+':f>':'')+(d.decisionReason?'\nMotif : '+safe(d.decisionReason,250):''):'';
 const command = new SlashCommandBuilder().setName('session').setDescription('Gestion quotidienne des sessions PRIME')
     .addSubcommand(s => s.setName('configurer').setDescription('Administrateur : horaires et contrôle vocal')
         .addStringOption(teamOption)
@@ -55,7 +56,7 @@ function reportEmbed(report, name, record) {
         record?.closedAt ? 'Session archivée' : record ? 'Session ouverte' : 'Session non ouverte',
         'Validation : ' + report.config.confirm + ' | Vocal : ' + report.config.meeting + ' | Fin : ' + report.config.end,
         '', '**Disponibilités**',
-        a ? a.total+' joueurs · '+a.present+' présents · '+a.absent+' absents · '+a.missing+' sans réponse · '+a.conflicting+' multiples' : 'Non vérifiées.',
+        a ? a.total+' joueurs · '+a.present+' présents · '+a.absent+' absents · '+a.missing+' sans réponse · '+a.conflicting+' multiples'+(a.outside?' · '+a.outside+' répondants hors effectif':'') : 'Non vérifiées.',
         '', '**Composition et convocations**',
         c ? c.players.length+'/11 joueurs · '+safe(c.formation,80)+' · '+c.groups.yes.length+' présents · '+c.groups.no.length+' absents · '+c.groups.substitute.length+' remplaçants · '+c.groups.missing.length+' sans réponse · '+c.groups.conflicting.length+' multiples' : 'Aucune composition vérifiée pour cette date.',
         '', '**Contrôle vocal**',
@@ -112,7 +113,10 @@ async function closeSession(i,system,key,date) {
             if(summary.errors.some(e=>e!=='Disponibilités en direct non consultées pour une autre date.'))throw Error('Rapport incomplet : corrige les accès ou réessaie.');
             session.close(i.guildId,key,date,i.user.id,summary);
             log(i.guildId,i.user.id,'session.close',key,{date});
-            return {embeds:[reportEmbed(await visibleReport(i,summary),system.nom||key,{closedAt:Date.now()})],allowedMentions};
+            const cleanup=require('../core/convocationCleanup');
+            if(cleanup.status(i.guildId,key,date))try{await cleanup.run(i.guild,{team:key,date,force:true});}catch(e){console.error('[SESSION][ROLE_CLEANUP]',e.message);}
+            const result=cleanup.status(i.guildId,key,date);
+            return {embeds:[reportEmbed(await visibleReport(i,summary),system.nom||key,{closedAt:Date.now()}),embed('RÔLE CONVOQUÉ',cleanup.describe(result))],allowedMentions};
 }
 async function execute(i) {
     if (!i.inGuild()) return i.reply({content:'Commande réservée aux serveurs.',flags:ephemeral});
@@ -166,7 +170,7 @@ async function execute(i) {
             const size=5,page=i.options.getInteger('page')||1;
             const max=Math.max(1,Math.ceil(all.length/size));
             if(page>max)throw Error('Page inexistante.');
-            const lines=all.slice((page-1)*size,page*size).map(d=>'<@'+d.userId+'> • '+labels[d.type]+' • '+statusLabels[d.status]+'\nDossier : `'+d.id+'`\n'+safe(d.note||'Aucune précision',350));
+            const lines=all.slice((page-1)*size,page*size).map(d=>'<@'+d.userId+'> • '+labels[d.type]+' • '+statusLabels[d.status]+'\nDossier : `'+d.id+'`\n'+safe(d.note||'Aucune précision',350)+decisionInfo(d));
             return i.editReply({embeds:[embed('SESSION • DÉCLARATIONS',date+' · '+all.length+' dossier(s) · page '+page+'/'+max+'\n\n'+(lines.join('\n\n')||'Aucune déclaration.'))],allowedMentions});
         }
         if(action==='compositions'){

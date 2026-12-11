@@ -197,7 +197,7 @@ module.exports = {
             }
             const render = async () => {
               const result = await liveStatus(interaction.guild, team, day);
-              const body = `**${team.nom || team.id} · ${DAYS[day]}**\n**Joueurs :** ${result.total}\n**Présents :** ${result.yes.length}\n**Absents :** ${result.no.length}\n**Sans réponse :** ${result.missing.length}\n**Réactions contradictoires :** ${result.conflicting.length}\n\n**Présents**\n${mentionList(result.yes, 10)}\n\n**Absents**\n${mentionList(result.no, 10)}\n\n**Sans réponse**\n${mentionList(result.missing, 10)}${result.conflicting.length ? `\n\n**À vérifier (✅ et ❌)**\n${mentionList(result.conflicting, 10)}` : ''}\n\n[Message de disponibilités](https://discord.com/channels/${interaction.guildId}/${result.channel.id}/${result.message.id})`;
+              const body = `**${team.nom || team.id} · ${DAYS[day]}**\n**Joueurs :** ${result.total}\n**Présents :** ${result.yes.length}\n**Absents :** ${result.no.length}\n**Sans réponse :** ${result.missing.length}\n**Réponses multiples :** ${result.conflicting.length}\n**Répondants hors effectif :** ${result.outside?.length||0}\n\n**Présents**\n${mentionList(result.yes, 10)}\n\n**Absents**\n${mentionList(result.no, 10)}\n\n**Sans réponse**\n${mentionList(result.missing, 10)}${result.conflicting.length ? `\n\n**À vérifier (✅ et ❌)**\n${mentionList(result.conflicting, 10)}` : ''}\n\n[Message de disponibilités](https://discord.com/channels/${interaction.guildId}/${result.channel.id}/${result.message.id})`;
               return { result, body };
             };
             let { result, body } = await render();

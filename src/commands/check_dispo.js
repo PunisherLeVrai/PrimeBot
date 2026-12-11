@@ -308,10 +308,11 @@ module.exports = {
       }
 
       // ✅ Présents/Absents = tous les users qui ont réagi
-      const okAll = Array.from(okRes.users);
-      const noAll = Array.from(noRes.users);
+      const groups=require('../core/availabilityGroups').classify(playerIds,okRes.users,noRes.users);
+      const okAll=groups.yes;
+      const noAll=groups.no;
 
-      const reactedAll = new Set([...okAll, ...noAll]);
+      const reactedAll = new Set([...okAll, ...noAll,...groups.conflicting]);
 
       // ✅ Sans réaction = seulement les joueurs
       const missingPlayers = Array.from(playerIds).filter((id) => !reactedAll.has(id));
@@ -333,7 +334,9 @@ module.exports = {
         .addFields(
           { name: `🟩 ✅ Présents (tous) (${okAll.length})`, value: mentionList(okAll, { max: 40 }) },
           { name: `🟥 ❌ Absents (tous) (${noAll.length})`, value: mentionList(noAll, { max: 40 }) },
-          { name: `🟦 ⏳ Sans réaction (Joueurs) (${missingPlayers.length})`, value: mentionList(missingPlayers, { max: 40 }) }
+          { name: `⚠️ Réponses multiples (${groups.conflicting.length})`, value: mentionList(groups.conflicting,{max:40}) },
+          { name: `🟦 ⏳ Sans réaction (Joueurs) (${missingPlayers.length})`, value: mentionList(missingPlayers, { max: 40 }) },
+          { name: `Répondants hors effectif (${groups.outside.length})`, value: mentionList(groups.outside,{max:40}) }
         )
         .setFooter({ text: "PRIME" });
 

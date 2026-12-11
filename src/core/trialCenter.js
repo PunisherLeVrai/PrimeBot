@@ -1,7 +1,7 @@
 // TEST CENTER : dossiers privés, aucune attribution de rôle ni expulsion automatique.
 const store=require('./mvpStore');
 const session=require('./sessionCenter');
-const statuses={active:'En test',recruited:'Recruté',refused:'Refusé',backup:'Dépannage'};
+const statuses={waiting:'En attente de test',active:'En test',recruited:'Recruté',refused:'Refusé',backup:'Dépannage'};
 const clean=(s,n)=>String(s||'').trim().slice(0,n);
 const list=(guildId,team)=>Object.values(store.get(guildId).trial36||{}).filter(d=>!team||d.team===team).sort((a,b)=>b.createdAt-a.createdAt);
 function get(guildId,id){return list(guildId).find(d=>d.id===id)||null;}
@@ -11,9 +11,18 @@ function create(guildId,team,id,userId,actor,values={},now=Date.now()){
     const days=duration(values.days||7);
     return store.change(guildId,g=>{
         const items=g.trial36||=( {});
-        if(Object.hasOwn(items,id)||Object.values(items).some(d=>d.userId===userId&&d.team===team&&d.status==='active'))throw Error('Un test est déjà en cours pour ce joueur et cette équipe.');
-        const d={id,team,userId,ownerId:actor,createdAt:now,startDate:session.local(now).date,endDate:datePlus(session.local(now).date,days),status:'active',position:clean(values.position,60),platform:clean(values.platform,40),evaluations:[],history:[]};
+        if(Object.hasOwn(items,id)||Object.values(items).some(d=>d.userId===userId&&d.team===team&&['waiting','active'].includes(d.status)))throw Error('Un test est déjà en cours pour ce joueur et cette équipe.');
+        const d={id,team,userId,ownerId:actor,createdAt:now,startDate:session.local(now).date,endDate:datePlus(session.local(now).date,days),status:values.waiting===true?'waiting':'active',plannedDays:days,position:clean(values.position,60),platform:clean(values.platform,40),experience:clean(values.experience,150),availability:clean(values.availability,100),evaluations:[],history:[]};
         items[id]=d;return d;
+    });
+}
+function startTrial(guildId,team,id,actor,now=Date.now()){
+    return store.change(guildId,g=>{const d=g.trial36?.[id];if(!d||d.team!==team||d.status!=='waiting')throw Error('Dossier non disponible pour démarrage.');d.status='active';d.startDate=session.local(now).date;d.endDate=datePlus(d.startDate,duration(d.plannedDays||7));d.history.push({at:now,actor,status:'started',note:''});return d;});
+}
+function cancelWaiting(guildId,team,id,actor,note,now=Date.now()){
+    return store.change(guildId,g=>{
+        const d=g.trial36?.[id];if(!d||d.team!==team||d.status!=='waiting')throw Error('Candidature non disponible.');
+        d.status='refused';d.closedAt=now;d.neverStarted=true;d.history.push({at:now,actor,status:'refused',note:clean(note,500)});return d;
     });
 }
 function change(guildId,team,id,fn){return store.change(guildId,g=>{const d=g.trial36?.[id];if(!d||d.team!==team)throw Error('Dossier introuvable.');if(d.status!=='active')throw Error('Ce dossier est clôturé.');fn(d);return d;});}
@@ -33,6 +42,7 @@ function decide(guildId,team,id,actor,status,days,note,now=Date.now()){
     });
 }
 function metrics(guildId,d){
+    if(d.status==='waiting'||d.neverStarted)return {sessionsArchived:0,convocations:0,voiceObserved:0,voiceTracked:0,lateObserved:0,noPresenceObserved:0,presentMinutes:0,acceptedDeclarations:0};
     const s=session.state(guildId);
     const rows=Object.values(s.sessions||{}).filter(r=>r.team===d.team&&r.date>=d.startDate&&r.date<=d.endDate&&(!d.closedAt||r.date<=session.local(d.closedAt).date)&&r.closedAt);
     const convocations=rows.filter(r=>r.summary?.composition?.players?.includes(d.userId)).length;
@@ -96,4 +106,4 @@ async function notifyDue(guild,now=Date.now()){
     }
     return sent;
 }
-module.exports={statuses,list,get,create,evaluate,decide,metrics,duration,datePlus,settings,configure,notifyDue};
+module.exports={statuses,list,get,create,startTrial,cancelWaiting,evaluate,decide,metrics,duration,datePlus,settings,configure,notifyDue};

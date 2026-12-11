@@ -65,7 +65,7 @@ function build(i,{mode='activity',period='all',team=null,now=Date.now()}={}){
         if(v)for(const player of v.players)voices.push({team:r.team,date:r.date,...(full?{userId:player.id,inCurrentRoster:player.inCurrentRoster,status:player.status,first:player.first,last:player.last,lastLeave:player.lastLeave,joins:player.joins,leaves:player.leaves,presentMs:player.presentMs,unknownMs:player.unknownMs,observedDelay:player.observedDelay,lateObserved:player.lateObserved,earlyObserved:player.earlyObserved,events:player.events,omitted:player.omitted}:{} )});
         const a=r.summary?.availability,c=r.summary?.composition,decl=r.summary?.declarations;
         return {team:r.team,date:r.date,openedAt:r.openedAt,closedAt:r.closedAt,availability:a||null,compositionCount:c?.players?.length??null,
-            declarations:decl||null,mvpCount:r.summary?.mvp?.length??null,voice:v?{observedPlayers:v.players.length,presentAtLast:v.players.filter(p=>p.status==='present').length,observedMinutes:Math.floor(v.players.reduce((sum,p)=>sum+p.presentMs,0)/60000),unknownMinutes:Math.floor(v.players.reduce((sum,p)=>sum+p.unknownMs,0)/60000),startedAt:v.startedAt,lastAt:v.lastAt,revisions:v.revisions}:null,errors:r.summary?.errors||[]};
+            declarations:decl||null,mvpCount:r.summary?.mvp?.length??null,roleCleanup:r.roleCleanup?(full?r.roleCleanup:{removed:r.roleCleanup.removed.length,protected:r.roleCleanup.protected.length,gone:r.roleCleanup.gone.length,pending:r.roleCleanup.pending.length,doneAt:r.roleCleanup.doneAt}):null,voice:v?{observedPlayers:v.players.length,presentAtLast:v.players.filter(p=>p.status==='present').length,observedMinutes:Math.floor(v.players.reduce((sum,p)=>sum+p.presentMs,0)/60000),unknownMinutes:Math.floor(v.players.reduce((sum,p)=>sum+p.unknownMs,0)/60000),startedAt:v.startedAt,lastAt:v.lastAt,revisions:v.revisions}:null,errors:r.summary?.errors||[]};
     });
     const availability=[];
     for(const [key,days] of Object.entries(getGuild(gid)||{})){
@@ -78,7 +78,7 @@ function build(i,{mode='activity',period='all',team=null,now=Date.now()}={}){
             availability.push({team:normalized,date,archiveKey:day,archivedAt:value.archivedAt||null,...(full?{snapshot:value}: {counts:Object.fromEntries(Object.entries(value).filter(([k,v])=>Number.isFinite(v)||Array.isArray(v)).map(([k,v])=>[k,Array.isArray(v)?v.length:v]))})});
         }
     }
-    const decl=full?declarations.map(d=>({id:d.id,team:d.team,date:d.date,userId:d.userId,type:d.type,status:d.status,note:d.note,at:d.at,decidedAt:d.decidedAt,decidedBy:d.decidedBy,previousStatus:d.previousStatus,withdrawnAt:d.withdrawnAt})):
+    const decl=full?declarations.map(d=>({id:d.id,team:d.team,date:d.date,userId:d.userId,type:d.type,status:d.status,note:d.note,at:d.at,decidedAt:d.decidedAt,decidedBy:d.decidedBy,decisionReason:d.decisionReason,previousStatus:d.previousStatus,withdrawnAt:d.withdrawnAt})):
         Object.values(declarations.reduce((acc,d)=>{const k=d.team+'|'+d.date+'|'+d.type+'|'+d.status;const x=acc[k]||=( {team:d.team,date:d.date,type:d.type,status:d.status,count:0});x.count++;return acc;},{}));
     const trial=full?dossiers.map(d=>({...d,metrics:metrics(gid,d)})):Object.values(dossiers.reduce((a,d)=>{const k=d.team+'|'+d.status;const v=a[k]||={team:d.team,status:d.status,count:0};v.count++;return a;},{}));
     // Les données au niveau du serveur ne sont jamais présentées comme filtrées par équipe/période.

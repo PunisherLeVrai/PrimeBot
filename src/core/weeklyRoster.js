@@ -93,8 +93,12 @@ function startWeeklyRoster(client) {
       if (r.lastSentKey === key || days[parts.weekday] !== r.day || `${parts.hour}:${parts.minute}` < r.time) continue;
       busy.add(guild.id);
       try {
-        await reportForGuild(guild, r.channelId, { now });
-        upsertGuildConfig(guild.id, { automations: { rapportEffectif: { ...r, lastSentKey: key } } });
+        await require('./automationLedger').once(guild.id,'server','weeklyRoster',key,async()=>{
+          await reportForGuild(guild,r.channelId,{now});
+          const fresh=getGuildConfig(guild.id)?.automations?.rapportEffectif;
+          if(fresh)upsertGuildConfig(guild.id,{automations:{rapportEffectif:{...fresh,lastSentKey:key}}});
+          return {ok:true};
+        });
       } catch (error) {
         console.error(`[PRIME][RAPPORT_HEBDO] ${guild.id}`, error);
       } finally { busy.delete(guild.id); }

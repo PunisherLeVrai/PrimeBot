@@ -23,7 +23,9 @@ if (!fs.existsSync(cmdDir)) {
   process.exit(1);
 }
 
-const commands = [];
+// Les moteurs restent chargés pour les boutons et anciens raccourcis.
+const hidden = new Set(['control','health','diagnostic','export_config','export_club']);
+const commands = [], failures=[];
 const cmdFiles = fs.readdirSync(cmdDir).filter((f) => f.endsWith(".js"));
 
 for (const file of cmdFiles) {
@@ -34,21 +36,23 @@ for (const file of cmdFiles) {
     cmd = require(modPath);
   } catch (e) {
     console.warn(`[DEPLOY] require failed: ${file}`, e?.message || e);
-    continue;
+    failures.push(file); continue;
   }
 
   // On ne force pas "execute" ici: seul data.toJSON() est nécessaire pour déployer
   if (!cmd?.data?.toJSON || typeof cmd.data.toJSON !== "function") {
     console.warn(`[DEPLOY] skipped (missing data.toJSON): ${file}`);
-    continue;
+    failures.push(file); continue;
   }
 
   try {
-    commands.push(cmd.data.toJSON());
+    const data=cmd.data.toJSON();if(!hidden.has(data.name))commands.push(data);
   } catch (e) {
-    console.warn(`[DEPLOY] toJSON failed: ${file}`, e?.message || e);
+    console.warn(`[DEPLOY] toJSON failed: ${file}`, e?.message || e); failures.push(file);
   }
 }
+
+if(failures.length||!['prime','moi','setup','compo','mvp'].every(n=>commands.some(c=>c.name===n))){console.error('[DEPLOY] Déploiement annulé : commandes non chargées.',failures);process.exit(1);}
 
 (async () => {
   const rest = new REST({ version: "10" }).setToken(TOKEN);

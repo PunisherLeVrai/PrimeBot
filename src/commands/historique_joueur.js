@@ -12,7 +12,7 @@ module.exports = {
       const history = require("../core/dispoHistory").getGuild(interaction.guildId);
       const lines = Object.entries(history).flatMap(([name,days]) => Object.entries(days)
         .filter(([,d]) => d.players?.includes(user.id))
-        .map(([day,d]) => `${day} | ${name} | ${d.yes.includes(user.id) ? "Présent" : d.no.includes(user.id) ? "Absent" : "Sans réponse"}`))
+        .map(([day,d]) => `${day} | ${name} | ${d.conflicting?.includes(user.id)||(d.yes.includes(user.id)&&d.no.includes(user.id))?"Réponses multiples":d.yes.includes(user.id)?"Présent":d.no.includes(user.id)?"Absent":"Sans réponse"}`))
         .sort().reverse().slice(0,30);
       return interaction.reply({ content: `${user}\n${lines.join("\n") || "Aucun historique archivé."}`,
         flags: MessageFlags.Ephemeral });

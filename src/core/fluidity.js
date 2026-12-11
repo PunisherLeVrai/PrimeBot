@@ -31,10 +31,11 @@ function today() {
 }
 function home() {
     return {
-        embeds: [embed('PRIME CENTER • CLUB CONTROL', 'Le centre de commande du staff.\nChoisis une rubrique pour ouvrir ton propre assistant. Les données internes et confirmations restent privées.\n\nLes boutons de cet accueil restent utilisables après redémarrage.')],
+        embeds: [embed('PRIME CENTER • DASHBOARD', 'Le centre de commande du staff.\nChoisis une rubrique pour ouvrir ton propre assistant. Les données internes et confirmations restent privées.\n\nLes boutons de cet accueil restent utilisables après redémarrage.')],
         components: checkedRows([
             row(button('simp:staff', 'Ma soirée', ButtonStyle.Primary), button('cc:effectif', 'Mon effectif')),
-            row(button('simp:club', 'Mon club'), button('fluid:system', 'Administration'))
+            row(button('simp:club', 'Mon club'), button('fluid:system', 'Administration')),
+            row(button('dash:automation','Automatisations'),button('dash:install','Installer les tableaux de bord'))
         ]), allowedMentions: quiet
     };
 }
@@ -121,7 +122,7 @@ async function assistant(i, initialView, initialTeam) {
         } else if (state.view === 'dispo' || state.view === 'reminder') {
             title = (state.view === 'dispo' ? 'DISPONIBILITÉS' : 'RAPPEL') + ' • ' + teamName(team);
             const r = state.preview;
-            description = `**${DAYS[state.day]}**\n` + (r ? `**${r.total} joueurs** · ${r.yes.length} présents · ${r.no.length} absents · ${r.missing.length} sans réponse · ${r.conflicting.length} contradictoires\n\n✅ Présents\n${mentionList(r.yes, 20)}\n\n❌ Absents\n${mentionList(r.no, 20)}\n\n⏳ Sans réponse\n${mentionList(r.missing, 20)}\n\n⚠️ Réponses multiples\n${mentionList(r.conflicting, 20)}\n\n[Message Discord](${r.message.url})` : 'Actualise pour lire les réponses Discord.');
+            description = `**${DAYS[state.day]}**\n` + (r ? `**${r.total} joueurs attendus** · ${r.yes.length} disponibles · ${r.no.length} indisponibles · ${r.missing.length} sans réponse · ${r.conflicting.length} multiples · ${r.outside?.length||0} hors effectif\n\n✅ Présents\n${mentionList(r.yes, 20)}\n\n❌ Absents\n${mentionList(r.no, 20)}\n\n⏳ Sans réponse\n${mentionList(r.missing, 20)}\n\n⚠️ Réponses multiples\n${mentionList(r.conflicting, 20)}\n\n[Message Discord](${r.message.url})` : 'Actualise pour lire les réponses Discord.');
             components = [select('day','Jour',DAYS.map((label,n)=>({label,value:String(n),default:state.day===n}))),row(button(id('refreshDispo'), 'Actualiser', ButtonStyle.Primary), button(id('session'), 'Semaine'), button('simp:staff','Session du jour'))];
             if(state.view==='dispo')components.push(row(button(id('reminder'),'Relancer les sans-réponse')));
             if (state.view === 'reminder') {
@@ -176,7 +177,7 @@ async function assistant(i, initialView, initialTeam) {
                 const team=currentTeam();
                 await checkedChannel(i,team.disposChannelId);
                 const r=await liveStatus(i.guild,team,state.day);
-                availabilityHint=r.yes.length+' joueur(s) disponibles : '+mentionList(r.yes,20);
+                const available=r.expectedYes||r.yes; availabilityHint=available.length+' joueur(s) disponibles de l’effectif : '+mentionList(available,20);
             } catch {}
             if(JSON.stringify(getCompo(i.guildId,key()))!==JSON.stringify(previous))throw Error('La composition a changé. Réessaie.');
             await require('../commands/compo').editSession(i,{team:key(),formation:state.formation,targetChannel:channel,existing:current||undefined,roleId:previous?.roleId,availabilityHint});
@@ -337,7 +338,7 @@ async function handle(i) {
     else if (action === 'roster') await require('../commands/prime').openTools(i);
     else if (action === 'setup') await require('../commands/setup').execute(i, { privateMode: true });
     else if (action === 'control') await require('../commands/control').open(i);
-    else if (action === 'system') await i.reply({ embeds: [embed('PRIME • SYSTÈME', `Latence WebSocket : **${Math.round(i.client.ws.ping)} ms**\nCommandes chargées : **${i.client.commands.size}**\nLes outils restent soumis aux permissions habituelles.`)], components:[row(button('fluid:export','Exporter la configuration'),button('fluid:health','État de santé'),button('fluid:diagnostic','Diagnostic')),row(button('fluid:exportClub','Export activité / complet'),button('fluid:control','Journal staff')),row(button('fluid:help','Aide'),button('simp:staff','Ma soirée'))], flags:ephemeral, allowedMentions:quiet });
+    else if (action === 'system') await i.reply({ embeds: [embed('PRIME • SYSTÈME', `Latence WebSocket : **${Math.round(i.client.ws.ping)} ms**\nCommandes chargées : **${i.client.commands.size}**\nLes outils restent soumis aux permissions habituelles.`)], components:[row(button('fluid:export','Exporter la configuration'),button('fluid:health','État de santé'),button('fluid:diagnostic','Diagnostic')),row(button('fluid:exportClub','Export activité / complet'),button('fluid:control','Journal staff')),row(button('fluid:help','Aide'),button('simp:staff','Ma soirée'),button('dash:install','Tableaux de bord'))], flags:ephemeral, allowedMentions:quiet });
     else if (action === 'exportClub') await require('../commands/export_club').open(i);
     else if (action === 'export') await require('../commands/export_config').execute(i);
     else if (action === 'health') await require('../commands/health').execute(i);

@@ -10,9 +10,9 @@ module.exports = {
     if (!authorized(interaction)) return reject(interaction);
     try {
       const history=require("../core/dispoHistory").getGuild(interaction.guildId);
-      const today=new Date().toLocaleDateString("en-CA");
+      const today=require('../core/automationLedger').local().date;
       const lines=Object.entries(history).map(([name,days])=>{
-        const d=days[today];return `${name} : ${d ? `Présents ${d.yes.length}, absents ${d.no.length}, sans réponse ${d.missing.length}` : "Pas encore archivé"}`;
+        const d=days[today];if(!d)return `${name} : Pas encore archivé`;const multiple=new Set([...(d.conflicting||[]),...d.yes.filter(id=>d.no.includes(id))]);return `${name} : Disponibles ${d.yes.filter(id=>!multiple.has(id)).length}, indisponibles ${d.no.filter(id=>!multiple.has(id)).length}, multiples ${multiple.size}, sans réponse ${d.missing.length}`;
       });
       if (!await requireStaffChannel(interaction)) return;
       return interaction.reply({embeds: [embed("DISPONIBILITÉS  |  Synthèse quotidienne", `**Date :** ${today}\n\n${lines.join("\n") || "Aucune donnée archivée."}`)]});
