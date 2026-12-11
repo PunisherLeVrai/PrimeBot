@@ -77,16 +77,18 @@ function archiveComposition(guild, team, previous, current, actor) {
 }
 function config(guildId, team) {
     const saved = state(guildId).config['team:' + team] || {};
-    return { voiceChannel: null, meeting: '20:45', confirm: '19:45', end: '23:00', auto: false, autoOpen: false, autoArchive: false, openDays: [1,2,3,4,5,7], openTime: '08:00', ...saved };
+    return { voiceChannel: null, meeting: '20:45', confirm: '19:45', end: '23:00', auto: false, autoOpen: false, autoArchive: false, voiceTracking: false, voiceGrace: 0, openDays: [1,2,3,4,5,7], openTime: '08:00', ...saved };
 }
 function configure(guildId, team, values) {
     for (const k of ['meeting', 'confirm', 'end', 'openTime']) if (values[k] != null) clock(values[k]);
+    if(values.voiceGrace!==undefined&&(!Number.isInteger(values.voiceGrace)||values.voiceGrace<0||values.voiceGrace>30))throw Error('Tolérance de 0 à 30 minutes.');
+    if(values.voiceTracking!==undefined&&typeof values.voiceTracking!=='boolean')throw Error('Suivi vocal invalide.');
     if (values.openDays !== undefined && (!Array.isArray(values.openDays) || !values.openDays.length || values.openDays.some(n=>!Number.isInteger(n)||n<1||n>7))) throw Error('Choisis au moins un jour entre 1 et 7.');
     if(values.openDays) values={...values,openDays:[...new Set(values.openDays)].sort((a,b)=>a-b)};
     return change(guildId, d => {
         const key = 'team:' + team;
         d.config[key] = { ...config(guildId, team), ...values };
-        if (d.config[key].auto && !d.config[key].voiceChannel) throw Error('Configure un salon vocal.');
+        if ((d.config[key].auto || d.config[key].voiceTracking) && !d.config[key].voiceChannel) throw Error('Configure un salon vocal.');
         if (d.config[key].end < d.config[key].meeting) throw Error('La fin doit être après le rendez-vous (même journée).');
         if(d.config[key].autoOpen && d.config[key].openTime>d.config[key].end)throw Error('L’ouverture doit précéder la fin de session.');
         return d.config[key];
@@ -166,6 +168,20 @@ function declare(guildId, team, date, id, userId, type, note, now = Date.now()) 
         return entry;
     });
 }
+function canWithdraw(guildId,team,entry,userId,now=Date.now()){
+    return Boolean(entry&&entry.team===team&&entry.userId===userId&&['pending','accepted'].includes(entry.status)&&
+        (entry.date>=local(now).date||Boolean(getSession(guildId,team,entry.date)))&&!getSession(guildId,team,entry.date)?.closedAt);
+}
+function withdraw(guildId,team,id,userId,now=Date.now()){
+    return change(guildId,d=>{
+        const entry=d.declarations[id];
+        if(!entry||entry.team!==team||entry.userId!==userId)throw Error('Déclaration introuvable.');
+        if(!canWithdraw(guildId,team,entry,userId,now))throw Error('Cette déclaration ne peut plus être retirée.');
+        entry.previousStatus=entry.status;
+        entry.status='withdrawn';entry.withdrawnAt=now;entry.withdrawnBy=userId;
+        return entry;
+    });
+}
 function declarations(guildId, team, date) {
     return Object.values(state(guildId).declarations).filter(d => d.team === team && d.date === date).sort((a,b) => b.at - a.at);
 }
@@ -213,7 +229,7 @@ async function collect(guild, system, team, date, member, now = Date.now()) {
             const latest = sameDayCompo(guild.id, team, date);
             if (!latest || latest.messageId !== c.messageId || latest.at !== c.at) throw Error('Composition modifiée.');
             const groups = classify(c.ids, reactions);
-            result.composition = { id: c.messageId, compoAt: c.at, formation: c.formation, players: [...new Set(c.ids.filter(Boolean))], groups };
+            result.composition = { id: c.messageId, channelId: c.channelId, compoAt: c.at, formation: c.formation, players: [...new Set(c.ids.filter(Boolean))], groups };
             const saved = getSession(guild.id, team, date)?.voice;
             if (saved && saved.messageId === c.messageId && saved.compoAt === c.at) {
                 try { await readable(guild, saved.channelId, member); result.voice = saved; }
@@ -221,8 +237,16 @@ async function collect(guild, system, team, date, member, now = Date.now()) {
             } else if (saved) result.errors.push('Composition modifiée depuis le contrôle vocal.');
         } catch { result.errors.push('Réactions de composition non vérifiables.'); }
     }
+    const tracking=getSession(guild.id,team,date)?.voiceTracking;
+    if(tracking&&result.composition&&tracking.messageId===result.composition.id&&tracking.compoAt===result.composition.compoAt){
+        try{
+            await readable(guild,tracking.channelId,member);
+            const v=require('./voiceControl').report(getSession(guild.id,team,date),result.config,now);
+            result.voiceTracking={players:v.players.length,lastAt:v.lastAt,minutes:Math.floor(v.players.reduce((n,p)=>n+p.presentMs,0)/60000),observedLate:v.players.filter(p=>p.lateObserved).length,observedEarly:v.players.filter(p=>p.earlyObserved).length};
+        }catch{/* Suivi V2 inaccessible : conserver uniquement le bilan existant. */}
+    }
     const items = declarations(guild.id, team, date);
-    for (const status of ['pending','accepted','refused']) result.declarations[status] = items.filter(d => d.status === status).length;
+    for (const status of ['pending','accepted','refused','withdrawn']) result.declarations[status] = items.filter(d => d.status === status).length;
     result.mvp = mvpSummary(guild.id, team, date);
     return result;
 }
@@ -309,13 +333,16 @@ function start(client) {
                             saveVoice(guild.id, record.team, record.date, snap, true);
                         } catch (error) { console.error('[SESSION][VOICE]', guild.id, record.team, error.message); }
                     }
+                    try{require('./voiceControl').sampleGuild(guild,Date.now());}catch(error){console.error('[VOCAL V2]',guild.id,error.message);}
                     await maybeAutoArchive(guild,client.user.id,timestamp);
+                    try{await require('./trialCenter').notifyDue(guild,Date.now());}catch(error){console.error('[TEST CENTER][ALERT]',guild.id,error.message);}
                 } catch (error) { console.error('[SESSION][VOICE]', guild.id, error.message); }
             }
         } finally { running = false; }
     }
+    require('./voiceControl').start(client);
     // Une lecture par session, après le rendez-vous, uniquement si activation explicite.
     timer = setInterval(() => tick().catch(console.error), 60_000);
     timer.unref?.();
 }
-module.exports = { local, dateKey, clock, resolveTeam, state, config, configure, getSession, open, sameDayCompo, classify, voiceSnapshot, saveVoice, declare, declarations, decide, collect, close, start, getDraft, saveDraft, clearDraft, history, archiveComposition, maybeOpenScheduled, maybeAutoArchive };
+module.exports = { local, dateKey, clock, resolveTeam, state, config, configure, getSession, open, sameDayCompo, classify, voiceSnapshot, saveVoice, declare, declarations, decide, withdraw, canWithdraw, collect, close, start, getDraft, saveDraft, clearDraft, history, archiveComposition, maybeOpenScheduled, maybeAutoArchive };

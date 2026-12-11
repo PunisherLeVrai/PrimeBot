@@ -118,9 +118,11 @@ function buildExport(interaction) {
     // Export des seuls réglages SESSION ; jamais les dossiers, brouillons, présences ou archives.
     const sessionSettings = Object.entries(mvpData.session35?.config || {}).filter(([key]) => key.startsWith('team:')).map(([key, cfg]) => ({
         teamId: key.slice(5), voiceChannel: idOrNull(cfg.voiceChannel),
-        confirm: cfg.confirm || '19:45', meeting: cfg.meeting || '20:45', end: cfg.end || '23:00', auto: cfg.auto === true, autoOpen: cfg.autoOpen === true, autoArchive: cfg.autoArchive === true, openDays: cfg.openDays || [1,2,3,4,5,7], openTime: cfg.openTime || '08:00'
+        confirm: cfg.confirm || '19:45', meeting: cfg.meeting || '20:45', end: cfg.end || '23:00', auto: cfg.auto === true, autoOpen: cfg.autoOpen === true, autoArchive: cfg.autoArchive === true, voiceTracking: cfg.voiceTracking === true, voiceGrace: cfg.voiceGrace ?? 0, openDays: cfg.openDays || [1,2,3,4,5,7], openTime: cfg.openTime || '08:00'
     }));
+    const trialSettings=Object.entries(mvpData.trialSettings36||{}).filter(([key])=>key.startsWith('team:')).map(([key,cfg])=>({teamId:key.slice(5),testRoleId:idOrNull(cfg.testRoleId),dueAlerts:cfg.dueAlerts===true}));
     const refs = collectReferences(config, mvp, compositionSettings, guildId);
+    for(const cfg of trialSettings)if(cfg.testRoleId)refs.roles.add(cfg.testRoleId);
     for (const cfg of sessionSettings) if (cfg.voiceChannel) refs.channels.add(cfg.voiceChannel);
     const rolesCache = guild?.roles?.cache;
     const channelsCache = guild?.channels?.cache;
@@ -162,6 +164,7 @@ function buildExport(interaction) {
             lastKnownSettingsByTeam: compositionSettings,
         },
         session: { timezone: 'Europe/Paris', settingsByTeam: sessionSettings },
+        trials: { settingsByTeam: trialSettings },
         discord: { roles, channels, references },
     };
 }
@@ -234,8 +237,10 @@ function formatReport(data) {
         `  ${compo.teamId} — ${compo.formation || 'Formation non renseignée'} — ${channel(compo.channelId)} — ${role(compo.roleId)}`);
     if (!data.compositions.lastKnownSettingsByTeam.length) lines.push('  Aucune composition enregistrée.');
     lines.push('', 'SESSION — RÉGLAGES PAR ÉQUIPE', 'Fuseau : Europe/Paris');
-    for (const s of data.session.settingsByTeam) lines.push(`${s.teamId} — validation ${s.confirm} — vocal ${s.meeting} — fin ${s.end} — ${channel(s.voiceChannel)} — contrôle auto ${onOff(s.auto)} — ouverture auto ${onOff(s.autoOpen)} (${s.openTime} ; jours ${s.openDays.join(', ')}) — archivage auto ${onOff(s.autoArchive)}`);
+    for (const s of data.session.settingsByTeam) lines.push(`${s.teamId} — validation ${s.confirm} — vocal ${s.meeting} — fin ${s.end} — ${channel(s.voiceChannel)} — contrôle auto ${onOff(s.auto)} — ouverture auto ${onOff(s.autoOpen)} (${s.openTime} ; jours ${s.openDays.join(', ')}) — archivage auto ${onOff(s.autoArchive)} — suivi vocal ${onOff(s.voiceTracking)} — tolérance ${s.voiceGrace} min`);
     if (!data.session.settingsByTeam.length) lines.push('Aucun réglage spécifique ; horaires par défaut.');
+    lines.push('', 'TEST CENTER — RÉGLAGES PAR ÉQUIPE');
+    for(const t of data.trials?.settingsByTeam||[])lines.push(`${t.teamId} — rôle Test ${role(t.testRoleId)} — échéances ${onOff(t.dueAlerts)}`);
     lines.push('', '06 — INVENTAIRE DISCORD (CACHE)',
         `Rôles : ${data.discord.roles.length} | Salons : ${data.discord.channels.length}`,
         'Une référence non présente dans le cache ne prouve pas sa suppression.',

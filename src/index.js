@@ -122,6 +122,8 @@ client.once(Events.ClientReady, () => {
 // --------------------------------------------------
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
+    if (await require("./commands/export_club").handle(interaction)) return;
+    if (await require("./core/clubControlUI").handle(interaction)) return;
     if (await require("./core/simplicity").handle(interaction)) return;
     if (await require("./core/fluidity").handle(interaction)) return;
     if (await require("./commands/compo").handle(interaction)) return;

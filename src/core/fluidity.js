@@ -31,9 +31,9 @@ function today() {
 }
 function home() {
     return {
-        embeds: [embed('PRIME CENTER • ONE TOUCH', 'Le centre de commande du staff.\nChoisis une rubrique pour ouvrir ton propre assistant. Les données internes et confirmations restent privées.\n\nLes boutons de cet accueil restent utilisables après redémarrage.')],
+        embeds: [embed('PRIME CENTER • CLUB CONTROL', 'Le centre de commande du staff.\nChoisis une rubrique pour ouvrir ton propre assistant. Les données internes et confirmations restent privées.\n\nLes boutons de cet accueil restent utilisables après redémarrage.')],
         components: checkedRows([
-            row(button('simp:staff', 'Ma soirée', ButtonStyle.Primary), button('fluid:roster', 'Mon effectif')),
+            row(button('simp:staff', 'Ma soirée', ButtonStyle.Primary), button('cc:effectif', 'Mon effectif')),
             row(button('simp:club', 'Mon club'), button('fluid:system', 'Administration'))
         ]), allowedMentions: quiet
     };
@@ -337,7 +337,8 @@ async function handle(i) {
     else if (action === 'roster') await require('../commands/prime').openTools(i);
     else if (action === 'setup') await require('../commands/setup').execute(i, { privateMode: true });
     else if (action === 'control') await require('../commands/control').open(i);
-    else if (action === 'system') await i.reply({ embeds: [embed('PRIME • SYSTÈME', `Latence WebSocket : **${Math.round(i.client.ws.ping)} ms**\nCommandes chargées : **${i.client.commands.size}**\nLes outils restent soumis aux permissions habituelles.`)], components:[row(button('fluid:export','Exporter la configuration'),button('fluid:health','État de santé'),button('fluid:diagnostic','Diagnostic')),row(button('fluid:control','Journal staff'),button('fluid:help','Aide'),button('simp:staff','Ma soirée'))], flags:ephemeral, allowedMentions:quiet });
+    else if (action === 'system') await i.reply({ embeds: [embed('PRIME • SYSTÈME', `Latence WebSocket : **${Math.round(i.client.ws.ping)} ms**\nCommandes chargées : **${i.client.commands.size}**\nLes outils restent soumis aux permissions habituelles.`)], components:[row(button('fluid:export','Exporter la configuration'),button('fluid:health','État de santé'),button('fluid:diagnostic','Diagnostic')),row(button('fluid:exportClub','Export activité / complet'),button('fluid:control','Journal staff')),row(button('fluid:help','Aide'),button('simp:staff','Ma soirée'))], flags:ephemeral, allowedMentions:quiet });
+    else if (action === 'exportClub') await require('../commands/export_club').open(i);
     else if (action === 'export') await require('../commands/export_config').execute(i);
     else if (action === 'health') await require('../commands/health').execute(i);
     else if (action === 'diagnostic') await require('../commands/diagnostic').execute(i);

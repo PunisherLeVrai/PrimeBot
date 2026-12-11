@@ -12,7 +12,7 @@ const teamOption = o => o.setName('equipe').setDescription('Équipe (par défaut
 const dateOption = o => o.setName('date').setDescription('Date AAAA-MM-JJ (aujourd’hui par défaut)');
 const timeOption = (o, name, label) => o.setName(name).setDescription(label + ' HH:MM, heure de Paris');
 const labels = { retard: 'Retard', absence: 'Absence', prolongee: 'Absence prolongée', depart: 'Départ anticipé' };
-const statusLabels = { pending: 'En attente', accepted: 'Validée', refused: 'Refusée' };
+const statusLabels = { pending: 'En attente', accepted: 'Validée', refused: 'Refusée', withdrawn: 'Retirée' };
 const tags = ids => ids.map(id => '<@' + id + '>').join(' · ') || 'Aucun';
 const command = new SlashCommandBuilder().setName('session').setDescription('Gestion quotidienne des sessions PRIME')
     .addSubcommand(s => s.setName('configurer').setDescription('Administrateur : horaires et contrôle vocal')
@@ -60,8 +60,9 @@ function reportEmbed(report, name, record) {
         c ? c.players.length+'/11 joueurs · '+safe(c.formation,80)+' · '+c.groups.yes.length+' présents · '+c.groups.no.length+' absents · '+c.groups.substitute.length+' remplaçants · '+c.groups.missing.length+' sans réponse · '+c.groups.conflicting.length+' multiples' : 'Aucune composition vérifiée pour cette date.',
         '', '**Contrôle vocal**',
         v ? v.present.length+' dans le vocal · '+v.other.length+' dans un autre vocal · '+v.absent.length+' non connectés — <t:'+Math.floor(v.at/1000)+':t>' : 'Pas de contrôle enregistré.',
+        ...(report.voiceTracking?['Suivi V2 : '+report.voiceTracking.players+' joueurs · '+report.voiceTracking.minutes+' min cumulées estimées · '+report.voiceTracking.observedLate+' écarts au rendez-vous · '+report.voiceTracking.observedEarly+' sorties anticipées à vérifier']:[]),
         '', '**Retards et absences**',
-        report.declarations.pending+' en attente · '+report.declarations.accepted+' validées · '+report.declarations.refused+' refusées',
+        report.declarations.pending+' en attente · '+report.declarations.accepted+' validées · '+report.declarations.refused+' refusées · '+(report.declarations.withdrawn||0)+' retirées',
         '', '**MVP**',
         report.mvp.length ? report.mvp.filter(p=>p.closed).length+' scrutin(s) terminé(s) · '+report.mvp.filter(p=>!p.closed).length+' en cours / en attente de clôture' : 'Aucun scrutin enregistré pour cette date.',
         ...(report.visiblePodiums || []),
@@ -99,7 +100,7 @@ async function voiceReport(i,key,date) {
             log(i.guildId,i.user.id,'session.voice',key,{date,present:snap.present.length});
             return {embeds:[embed('SESSION • CONTRÔLE VOCAL',[
                 'Salon : <#'+snap.channelId+'>','✅ Dans le vocal : '+tags(snap.present),'Autre vocal : '+tags(snap.other),'❌ Non connectés : '+tags(snap.absent),
-                'Instantané enregistré. Aucun avertissement automatique.'
+                'Instantané enregistré. Aucun avertissement automatique. Le détail des observations est accessible via /prime → Ma soirée → Contrôle vocal.'
             ].join('\n')).setTimestamp()],allowedMentions};
 }
 async function closeSession(i,system,key,date) {

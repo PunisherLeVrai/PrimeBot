@@ -18,7 +18,7 @@ const { getUserPseudos } = require('./pseudoStore');
 const quiet = { parse: [] }, ephemeral = MessageFlags.Ephemeral;
 const prefix = 'simp:';
 const labels = { retard:'Retard', absence:'Absence exceptionnelle', prolongee:'Absence prolongée', depart:'Départ anticipé' };
-const statuses = { pending:'En attente', accepted:'Validée', refused:'Refusée' };
+const statuses = { pending:'En attente', accepted:'Validée', refused:'Refusée', withdrawn:'Retirée' };
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const button = (id,label,style=ButtonStyle.Secondary,disabled=false) =>
     new ButtonBuilder().setCustomId(prefix+id).setLabel(label).setStyle(style).setDisabled(disabled);
@@ -71,6 +71,7 @@ function playerHome(i,t) {
     return payload('MON ESPACE','**'+heading(t)+'** • '+date+'\nRéponds aux disponibilités et aux convocations sur les publications officielles.',[
         row(url?link(url,'Répondre aux disponibilités'):button(id('p','availability',t),'Mes disponibilités',ButtonStyle.Primary),button(id('p','compo',t),'Ma convocation',ButtonStyle.Primary)),
         row(button(id('p','declareMenu',t),'Signaler un retard ou une absence'),button(id('p','profile',t),'Mon profil')),
+        row(button(id('p','myDeclarations',t),'Mes déclarations')),
         row(button('p:teams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'p').length<2),button(id('p','home',t),'Actualiser'))
     ]);
 }
@@ -121,7 +122,7 @@ function staffDetails(i,t,note='') {
         row(button(id('s','declarations',t,date,0),'Retards & absences'),button(id('s','mvp',t),'MVP'),button(id('s','report',t,date),'Bilan du jour')),
         row(button(id('s','open',t,date),'Ouvrir',ButtonStyle.Success,Boolean(rec)),button(id('s','close',t,date),'Terminer',ButtonStyle.Danger,!rec||Boolean(rec.closedAt)),button(id('s','details',t),'Actualiser')),
         row(button('s:teams:0','Changer d’équipe',ButtonStyle.Secondary,eligible(i,'s').length<2),button(id('s','week',t),'Vue semaine'),button(id('s','settings',t),'Réglages',ButtonStyle.Secondary,!admin(i))),
-        row(button('s:archive:'+token(t.id),'Bilans archivés'),button(id('s','pendingSessions',t),'Sessions à terminer'),button(id('s','home',t),'Ma soirée'))
+        row(button('s:archive:'+token(t.id),'Bilans archivés'),button(id('s','pendingSessions',t),'Sessions à terminer'),button(id('s','voiceDates',t),'Historique vocal'),button(id('s','home',t),'Ma soirée'))
     ]);
 }
 function teamPicker(i,scope,page) {
@@ -176,10 +177,7 @@ async function personal(i,t,action) {
         if(!fresh||fresh.messageId!==c.messageId||fresh.at!==c.at)throw Error('La composition a changé. Actualise ton espace.');
         return payload('MA CONVOCATION',c.ids.includes(i.user.id)?'Tu figures dans la composition du jour. Confirme ta présence sur la publication.':'Tu ne figures pas dans le onze enregistré. Tu peux néanmoins répondre sur la publication si nécessaire.',[row(link(url,'Voir la composition')),backPlayer(t)]);
     }
-    if(action==='myDeclarations'){
-        const own=Object.values(session.state(i.guildId).declarations).filter(d=>d.team===k&&d.userId===i.user.id).sort((a,b)=>b.at-a.at).slice(0,10);
-        return payload('MES DÉCLARATIONS',own.map(d=>d.date+' • '+labels[d.type]+' • '+statuses[d.status]).join('\n')||'Aucune déclaration enregistrée.',[backPlayer(t)]);
-    }
+    if(action==='myDeclarations')return myDeclarations(i,t,0);
     if(action==='profile'){
         const p=getUserPseudos(i.guildId,i.user.id), d=getPlayer(i.guildId,i.user.id);
         const published=Object.values(store.get(i.guildId).polls||{}).filter(x=>x.closed&&x.published&&String(x.team)===k);
@@ -200,6 +198,59 @@ async function personal(i,t,action) {
     }
     throw Error('Action inconnue.');
 }
+function myDeclarations(i,t,page=0,note=''){
+    const k=key(i,t),all=Object.values(session.state(i.guildId).declarations).filter(d=>d.team===k&&d.userId===i.user.id).sort((a,b)=>b.at-a.at);
+    const max=Math.max(0,Math.ceil(all.length/8)-1);
+    if(!Number.isInteger(page)||page<0||page>max)throw Error('Page invalide.');
+    const items=all.slice(page*8,page*8+8),available=items.filter(d=>session.canWithdraw(i.guildId,k,d,i.user.id));
+    const rows=[];
+    if(available.length)rows.push(row(select(id('p','withdrawPick',t),'Retirer une déclaration',available.map(d=>({label:d.date+' · '+labels[d.type],description:statuses[d.status],value:d.id})))));
+    rows.push(row(button(id('p','withdrawPage',t,page-1),'Précédent',ButtonStyle.Secondary,page===0),button(id('p','withdrawPage',t,page+1),'Suivant',ButtonStyle.Secondary,page===max),button(id('p','home',t),'Retour')));
+    return payload('MES DÉCLARATIONS', 'Page '+(page+1)+'/'+(max+1)+'\n\n'+(items.map(d=>d.date+' • '+labels[d.type]+' • '+statuses[d.status]+'\n'+safe(d.note||'Aucune précision',300)).join('\n\n')||'Aucune déclaration.')+(note?'\n\n'+safe(note,250):''),rows);
+}
+async function notifyWithdrawal(i,t,d){
+    const channelId=t.reportChannelId||getGuildConfig(i.guildId)?.staffReportsChannelId;
+    if(!channelId)return false;
+    try{
+        const channel=await i.guild.channels.fetch(channelId);
+        if(!channel||String(channel.guildId)!==String(i.guildId)||!require('./staffVisibility').isStaffChannel(channel,i.guild)||!channel.permissionsFor(i.guild.members.me)?.has(PermissionFlagsBits.SendMessages))return false;
+        await channel.send({content:'Déclaration retirée • '+heading(t)+' • '+d.date+' • <@'+d.userId+'>. Consultez Retards & absences.',allowedMentions:quiet});
+        return true;
+    }catch{return false;}
+}
+const fmtTime=ts=>ts==null?'—':'<t:'+Math.floor(ts/1000)+':t>';
+const fmtDuration=ms=>Math.floor((ms||0)/60000)+' min';
+async function voiceDetail(i,t,target,page=0,playerId=null){
+    const k=key(i,t),date=session.dateKey(target),rec=session.getSession(i.guildId,k,date);
+    const tracking=rec?.voiceTracking;
+    if(!tracking)throw Error('Aucun suivi vocal V2 enregistré pour cette date. Active le suivi dans les réglages.');
+    // Ne jamais afficher de données vocales si les salons source ne sont plus accessibles.
+    await accessible(i,tracking.channelId);
+    const compo= session.sameDayCompo(i.guildId,k,date);
+    const compoChannel=tracking.compoChannelId||compo?.channelId||rec.summary?.composition?.channelId;
+    if(!compoChannel)throw Error('Salon de composition historique non vérifiable.');
+    await accessible(i,compoChannel);
+    for(const source of tracking.sourceChannels||[])if(source!==tracking.channelId&&source!==compoChannel)await accessible(i,source);
+    const v=require('./voiceControl').report(rec,session.config(i.guildId,k));
+    const declared=session.declarations(i.guildId,k,date);
+    const justification=id=>declared.filter(d=>d.userId===id&&d.status==='accepted').map(d=>labels[d.type]).join(', ');
+    const rows=[];
+    if(playerId){
+        const p=v.players.find(x=>x.id===playerId);
+        if(!p)throw Error('Joueur introuvable.');
+        const max=Math.max(0,Math.ceil(p.events.length/12)-1);
+        if(!Number.isInteger(page)||page<0||page>max)throw Error('Page invalide.');
+        const lines=['<@'+p.id+'>','Première présence observée : '+fmtTime(p.first),'Dernière présence observée : '+fmtTime(p.last),'Dernière sortie observée : '+fmtTime(p.lastLeave),'Temps estimé dans le vocal : '+fmtDuration(p.presentMs),'Temps non vérifiable entre observations : '+fmtDuration(p.unknownMs),'Entrées / sorties confirmées : '+p.joins+' / '+p.leaves,'Écart observé au rendez-vous : '+(p.observedDelay===null?'inconnu':p.observedDelay+' min'),'Sortie avant la fin observée : '+(p.earlyObserved?'oui (à vérifier)':'non établie'),'Déclarations validées : '+(justification(p.id)||'aucune'),'', 'Chronologie '+(page+1)+'/'+(max+1)+(p.omitted?' ('+p.omitted+' événements anciens non conservés)':''),...p.events.slice(page*12,page*12+12).map(e=>fmtTime(e.at)+' • '+({present:'Vocal officiel',other:'Autre vocal',absent:'Non connecté',gap:'Interruption de suivi'}[e.status]||e.status))];
+        rows.push(row(button(id('s','voicePlayer',t,date,p.id,page-1),'Précédent',ButtonStyle.Secondary,page===0),button(id('s','voicePlayer',t,date,p.id,page+1),'Suivant',ButtonStyle.Secondary,page===max),button(id('s','voiceHistory',t,date),'Retour')));
+        return payload('VOCAL • FICHE INDIVIDUELLE',lines.join('\n'),rows);
+    }
+    const status={present:'Dans le vocal',other:'Autre vocal',absent:'Non connecté'};
+    const lines=['**'+heading(t)+' • '+date+'**','Observations de '+fmtTime(v.startedAt)+' à '+fmtTime(v.lastAt)+(v.stale?' · suivi interrompu / ancien':''),'Convoqués suivis : '+v.players.length,'Dans le vocal au dernier relevé : '+v.players.filter(p=>p.status==='present').length,'Changements de composition/salon : '+v.revisions,'','**Détail des joueurs**',...v.players.map(p=>'<@'+p.id+'> • '+status[p.status]+' • arrivée '+fmtTime(p.first)+' • '+fmtDuration(p.presentMs)+(p.lateObserved?' · écart observé '+p.observedDelay+' min':'')+(p.earlyObserved?' · sortie anticipée à vérifier':'')+(justification(p.id)?' · déclaration validée':'')),'','Les temps sont estimés et les périodes hors ligne ne sont pas assimilées à des absences. Aucun avertissement automatique.'];
+    if(v.players.length)rows.push(row(select(id('s','voicePick',t,date),'Consulter la chronologie d’un joueur',v.players.slice(0,25).map(p=>({label:safe(i.guild.members.cache.get(p.id)?.displayName||p.id,100),value:p.id})))));
+    rows.push(row(button(id('s','voiceHistory',t,date),'Actualiser'),button(id('s','voiceDates',t),'Historique'),button(id('s','home',t),'Ma soirée')));
+    if(date===session.local().date&&!rec.closedAt)rows.push(row(button(id('s','voiceReminder',t,date),'Relancer les absents')));
+    return payload('VOCAL CONTROL V2',lines.join('\n'),rows);
+}
 function input(customId,label,style,required,max,value) {
     const b=new TextInputBuilder().setCustomId(customId).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max);
     if(value)b.setValue(value);
@@ -217,10 +268,12 @@ function settingsPayload(i,t){
     return payload('SESSION • RÉGLAGES',heading(t)+'\nValidation : '+cfg.confirm+'\nRendez-vous : '+cfg.meeting+'\nFin : '+cfg.end+'\nSalon vocal : '+(cfg.voiceChannel?'<#'+cfg.voiceChannel+'>':'Non configuré')+'\nContrôle vocal automatique : '+(cfg.auto?'ON':'OFF')+
         '\nOuverture automatique : '+(cfg.autoOpen?'ON':'OFF')+(cfg.autoOpen?' ('+cfg.openTime+' · jours '+cfg.openDays.join(', ')+')':'')+
         '\nArchivage automatique : '+(cfg.autoArchive?'ON':'OFF')+
+        '\nSuivi vocal V2 : '+(cfg.voiceTracking?'ON':'OFF')+' · tolérance '+(cfg.voiceGrace||0)+' min'+
         '\nLes horaires utilisent Europe/Paris. Les compositions existantes ne sont pas modifiées.',[
         row(new ChannelSelectMenuBuilder().setCustomId(prefix+id('s','setVoice',t)).setPlaceholder('Choisir le salon vocal').setChannelTypes(ChannelType.GuildVoice).setMinValues(1).setMaxValues(1)),
         row(button(id('s','hours',t),'Modifier les horaires'),button(id('s','toggleVoice',t),cfg.auto?'Désactiver contrôle auto':'Activer contrôle auto')),
         row(button(id('s','schedule',t),'Ouverture automatique'),button(id('s','archiveToggle',t),cfg.autoArchive?'Désactiver archivage auto':'Activer archivage auto')),
+        row(button(id('s','trackingToggle',t),cfg.voiceTracking?'Désactiver suivi vocal':'Activer suivi vocal'),button(id('s','voiceGrace',t),'Tolérance retard')),
         row(button('s:clubHome','Mon club'),button(id('s','home',t),'Retour session'))
     ]);
 }
@@ -304,7 +357,7 @@ function pendingSessions(i,t){
 }
 function isStaffAction(i,action){
     if(!authorized(i))throw Error('Accès réservé au staff.');
-    if(['settings','setVoice','hours','saveHours','toggleVoice','schedule','saveSchedule','archiveToggle','archiveEnable','mvpSettings','mvpToggle','mvpDuration','mvpSaveDuration','mvpChannel','mvpRole'].includes(action)&&!admin(i))throw Error('Administrateur requis.');
+    if(['settings','setVoice','hours','saveHours','toggleVoice','schedule','saveSchedule','archiveToggle','archiveEnable','mvpSettings','mvpToggle','mvpDuration','mvpSaveDuration','mvpChannel','mvpRole','trackingToggle','trackingEnable','voiceGrace','voiceGraceSave'].includes(action)&&!admin(i))throw Error('Administrateur requis.');
 }
 async function staffAction(i,t,action,args){
     const k=key(i,t),date=session.local().date;
@@ -315,6 +368,42 @@ async function staffAction(i,t,action,args){
         return require('./fluidity').openAssistant(i,view,String(t.id));
     }
     if(action==='settings')return i.update(settingsPayload(i,t));
+    if(action==='trackingToggle'){
+        const cfg=session.config(i.guildId,k);
+        if(cfg.voiceTracking){session.configure(i.guildId,k,{voiceTracking:false});require('./voiceControl').interrupt();log(i.guildId,i.user.id,'session.config',k,{});return i.update(settingsPayload(i,t));}
+        return i.update(payload('SUIVI VOCAL V2','Enregistre les états vocaux observés des joueurs convoqués, pendant les sessions ouvertes. Informe les joueurs avant activation. Aucune conversation n’est enregistrée ; aucune sanction automatique.',[row(button(id('s','trackingEnable',t),'Activer',ButtonStyle.Success),button(id('s','settings',t),'Annuler'))]));
+    }
+    if(action==='trackingEnable'){
+        const cfg=session.config(i.guildId,k);
+        await i.deferUpdate();
+        const c=await accessible(i,cfg.voiceChannel);
+        if(!c.isVoiceBased?.()||!i.guild.members.me||!c.permissionsFor(i.guild.members.me)?.has(PermissionFlagsBits.ViewChannel))throw Error('Salon vocal non visible par PrimeBot.');
+        session.configure(i.guildId,k,{voiceTracking:true});require('./voiceControl').interrupt();
+        log(i.guildId,i.user.id,'session.config',k,{});
+        return i.editReply(settingsPayload(i,t));
+    }
+    if(action==='voiceGrace'){
+        const cfg=session.config(i.guildId,k);
+        return i.showModal(new ModalBuilder().setCustomId(prefix+id('s','voiceGraceSave',t)).setTitle('Tolérance de retard').addComponents(input('minutes','Minutes (0 à 30)',TextInputStyle.Short,true,2,String(cfg.voiceGrace||0))));
+    }
+    if(action==='voiceGraceSave'){
+        if(!i.isModalSubmit?.()||!i.isFromMessage?.())throw Error('Formulaire requis.');
+        const value=i.fields.getTextInputValue('minutes').trim();
+        if(!/^\d{1,2}$/.test(value))throw Error('Tolérance invalide.');
+        session.configure(i.guildId,k,{voiceGrace:Number(value)});
+        log(i.guildId,i.user.id,'session.config',k,{});
+        return i.update(settingsPayload(i,t));
+    }
+    if(action==='voiceDates'){
+        const records=Object.values(session.state(i.guildId).sessions||{}).filter(r=>r.team===k&&r.voiceTracking).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,25);
+        const rows=records.length?[row(select(id('s','voiceDatePick',t),'Sélectionner une date',records.map(r=>({label:r.date,value:r.date}))))]:[];
+        rows.push(backStaff(t));return i.update(payload('HISTORIQUE VOCAL','25 dernières sessions suivies.',rows));
+    }
+    if(['voiceHistory','voiceDatePick','voicePick','voicePlayer'].includes(action)){
+        await i.deferUpdate();
+        const target=action==='voiceDatePick'?i.values[0]:args[0],player=action==='voicePick'?i.values[0]:action==='voicePlayer'?args[1]:null;
+        return i.editReply(await voiceDetail(i,t,target,action==='voicePlayer'?Number(args[2]):0,player));
+    }
     if(action==='archiveToggle'){
         const cfg=session.config(i.guildId,k);
         if(cfg.autoArchive){
@@ -461,10 +550,27 @@ async function staffAction(i,t,action,args){
         const p=await require('../commands/session').reportPayload(i,t,k,date);
         return i.editReply({...p,components:[backStaff(t)]});
     }
-    if(action==='voice'){
+    if(action==='voiceReminder'){
+        if(args[0]!==date)throw Error('Date changée.');
+        return i.update(payload('RELANCE VOCALE','PrimeBot relira les présences et enverra un message privé aux convoqués hors vocal. Les déclarations en attente ou validées sont exclues. Une relance par joueur toutes les 15 minutes maximum. Aucune sanction.',[
+            row(button(id('s','voiceReminderConfirm',t,date),'Confirmer la relance',ButtonStyle.Danger),button(id('s','voice',t),'Annuler'))
+        ]));
+    }
+    if(action==='voiceReminderConfirm'){
+        if(args[0]!==date)throw Error('Date changée.');
         await i.deferUpdate();
+        const result=await require('./voiceControl').remindMissing(i,k,date);
+        return i.editReply(payload('RELANCE VOCALE','Messages envoyés : '+result.sent+'\nÉchecs d’envoi : '+result.failed+'\nSituations ayant changé : '+result.skipped+'\nAucune relance répétée dans les 15 minutes.',[row(button(id('s','voice',t),'Retour au contrôle vocal'),button(id('s','home',t),'Ma soirée'))]));
+    }
+    if(action==='voice'||action==='voiceSnapshot'){
+        await i.deferUpdate();
+        if(action==='voice'&&session.config(i.guildId,k).voiceTracking&&session.getSession(i.guildId,k,date)?.voiceTracking){
+            const p=await voiceDetail(i,t,date);
+            p.components.push(row(button(id('s','voiceSnapshot',t),'Contrôle instantané')));
+            return i.editReply({...p,components:checkedRows(p.components)});
+        }
         const p=await require('../commands/session').voiceReport(i,k,date);
-        return i.editReply({...p,components:[backStaff(t)]});
+        return i.editReply({...p,components:[row(button(id('s','voiceHistory',t,date),'Suivi détaillé'),button(id('s','voiceDates',t),'Historique vocal'),button(id('s','voiceReminder',t,date),'Relancer les absents')),backStaff(t)]});
     }
     if(action==='convocations'){
         const c=session.sameDayCompo(i.guildId,k,date);
@@ -503,6 +609,19 @@ async function handle(i){
         if(scope==='s'){await staffAction(i,t,action,args);return true;}
         if(action==='home'){await i.update(playerHome(i,t));return true;}
         if(action==='declareMenu'){await i.update(declarationMenu(t));return true;}
+        if(action==='withdrawPage'){await i.update(myDeclarations(i,t,Number(args[0])));return true;}
+        if(action==='withdrawPick'){
+            const d=session.state(i.guildId).declarations[i.values[0]];
+            if(!session.canWithdraw(i.guildId,key(i,t),d,i.user.id))throw Error('Déclaration non retirable.');
+            await i.update(payload('RETIRER MA DÉCLARATION',d.date+' • '+labels[d.type]+'\nLe staff verra le retrait. Aucun avertissement ne sera modifié.',[row(button(id('p','withdrawConfirm',t,d.id),'Confirmer le retrait',ButtonStyle.Danger),button(id('p','myDeclarations',t),'Annuler'))]));return true;
+        }
+        if(action==='withdrawConfirm'){
+            await i.deferUpdate();
+            const d=session.withdraw(i.guildId,key(i,t),args[0],i.user.id);
+            log(i.guildId,i.user.id,'session.withdraw',d.id,{team:d.team,date:d.date,previousStatus:d.previousStatus});
+            const notified=await notifyWithdrawal(i,t,d);
+            await i.editReply(myDeclarations(i,t,0,notified?'Déclaration retirée. Le staff a été informé.':'Déclaration retirée et visible par le staff. Notification automatique non envoyée.'));return true;
+        }
         if(action==='declare'){await i.showModal(declarationModal(t,args[0]));return true;}
         if(action==='submit'){
             if(!i.isModalSubmit?.())throw Error('Formulaire requis.');
