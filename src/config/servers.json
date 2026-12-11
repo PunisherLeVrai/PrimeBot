@@ -184,7 +184,7 @@
   },
   "export": {
     "schemaVersion": 2,
-    "createdAt": "2026-12-09T01:09:02.377Z",
+    "createdAt": "2026-12-11T02:57:35.501Z",
     "scope": "current_guild_only",
     "guildId": "1532480277149126948",
     "guildName": "PRIME ESPORT",
@@ -194,7 +194,7 @@
       "weeklyRoster": "Europe/Paris",
       "mvpDisplay": "Europe/Paris"
     },
-    "botVersion": "3.5.2-beta.1",
+    "botVersion": "4.0.0-beta.1",
     "inventorySource": "discord_cache",
     "inventoryScope": "admin"
   },
@@ -230,27 +230,10 @@
   },
   "session": {
     "timezone": "Europe/Paris",
-    "settingsByTeam": [
-      {
-        "teamId": "principal",
-        "voiceChannel": "1532480277740392675",
-        "confirm": "19:45",
-        "meeting": "20:45",
-        "end": "23:00",
-        "auto": true,
-        "autoOpen": true,
-        "autoArchive": true,
-        "openDays": [
-          1,
-          2,
-          3,
-          4,
-          5,
-          7
-        ],
-        "openTime": "00:00"
-      }
-    ]
+    "settingsByTeam": []
+  },
+  "trials": {
+    "settingsByTeam": []
   },
   "discord": {
     "roles": [
@@ -520,7 +503,7 @@
         "mentionable": false,
         "editableByBot": true,
         "color": "#ffd000",
-        "hoist": false,
+        "hoist": true,
         "permissions": "0",
         "permissionNames": []
       },
@@ -688,7 +671,7 @@
         "editableByBot": true,
         "color": "#ffffff",
         "hoist": true,
-        "permissions": "392938017652290",
+        "permissions": "392938017783362",
         "permissionNames": [
           "KickMembers",
           "AddReactions",
@@ -700,6 +683,7 @@
           "EmbedLinks",
           "AttachFiles",
           "ReadMessageHistory",
+          "MentionEveryone",
           "UseExternalEmojis",
           "Connect",
           "Speak",
@@ -896,7 +880,7 @@
         "name": "📌・𝑶𝒓𝒈𝒂𝒏𝒊𝒔𝒂𝒕𝒊𝒐𝒏-𝑺𝒕𝒂𝒇𝒇",
         "type": 0,
         "parentId": "1532480277161705585",
-        "position": 6,
+        "position": 5,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -909,7 +893,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126956",
+            "roleId": "1532480277149126955",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -929,7 +913,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126955",
+            "roleId": "1532480277149126956",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -1055,7 +1039,7 @@
         "name": "⭐・𝑺𝒂𝒊𝒌𝒐𝒘",
         "type": 0,
         "parentId": "1551978544928919553",
-        "position": 4,
+        "position": 5,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -1303,15 +1287,15 @@
         "position": 1,
         "roleOverwrites": [
           {
-            "roleId": "1532480277149126957",
-            "allow": "1051648",
-            "deny": "0",
+            "roleId": "1532480277149126953",
+            "allow": "1024",
+            "deny": "2048",
             "allowNames": [
-              "ViewChannel",
-              "SendMessages",
-              "Connect"
+              "ViewChannel"
             ],
-            "denyNames": []
+            "denyNames": [
+              "SendMessages"
+            ]
           },
           {
             "roleId": "1532480277149126954",
@@ -1325,15 +1309,15 @@
             ]
           },
           {
-            "roleId": "1532480277149126953",
-            "allow": "1024",
-            "deny": "2048",
+            "roleId": "1532480277149126957",
+            "allow": "1051648",
+            "deny": "0",
             "allowNames": [
-              "ViewChannel"
+              "ViewChannel",
+              "SendMessages",
+              "Connect"
             ],
-            "denyNames": [
-              "SendMessages"
-            ]
+            "denyNames": []
           },
           {
             "roleId": "1537197601743568956",
@@ -1418,12 +1402,12 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277161705583",
-            "allow": "1049600",
+            "roleId": "1537197601743568956",
+            "allow": "3072",
             "deny": "0",
             "allowNames": [
               "ViewChannel",
-              "Connect"
+              "SendMessages"
             ],
             "denyNames": []
           },
@@ -1438,12 +1422,12 @@
             "denyNames": []
           },
           {
-            "roleId": "1537197601743568956",
-            "allow": "3072",
+            "roleId": "1532480277161705583",
+            "allow": "1049600",
             "deny": "0",
             "allowNames": [
               "ViewChannel",
-              "SendMessages"
+              "Connect"
             ],
             "denyNames": []
           }
@@ -1456,7 +1440,7 @@
         "name": "🚨・𝑪𝒂𝒏𝒅𝒊𝒅𝒂𝒕𝒖𝒓𝒆𝒔-𝑺𝒕𝒂𝒇𝒇",
         "type": 0,
         "parentId": "1532480277161705585",
-        "position": 10,
+        "position": 9,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -1469,7 +1453,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126955",
+            "roleId": "1532480277149126956",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -1489,7 +1473,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126956",
+            "roleId": "1532480277149126955",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -1530,7 +1514,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126956",
+            "roleId": "1532480277149126955",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -1550,7 +1534,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126955",
+            "roleId": "1532480277149126956",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -1679,7 +1663,7 @@
         "name": "📌・𝑴𝒐𝒅𝒆̀𝒍𝒆",
         "type": 0,
         "parentId": "1532480277161705585",
-        "position": 4,
+        "position": 3,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -1833,7 +1817,7 @@
         "name": "🔧・𝑫𝒆𝒗-𝒃𝒐𝒕",
         "type": 0,
         "parentId": "1532480277161705585",
-        "position": 3,
+        "position": 2,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -1947,12 +1931,12 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277161705583",
-            "allow": "1049600",
+            "roleId": "1537197601743568956",
+            "allow": "3072",
             "deny": "0",
             "allowNames": [
               "ViewChannel",
-              "Connect"
+              "SendMessages"
             ],
             "denyNames": []
           },
@@ -1967,12 +1951,12 @@
             "denyNames": []
           },
           {
-            "roleId": "1537197601743568956",
-            "allow": "3072",
+            "roleId": "1532480277161705583",
+            "allow": "1049600",
             "deny": "0",
             "allowNames": [
               "ViewChannel",
-              "SendMessages"
+              "Connect"
             ],
             "denyNames": []
           }
@@ -2044,16 +2028,15 @@
             "denyNames": []
           },
           {
-            "roleId": "1537197601743568956",
-            "allow": "1049600",
-            "deny": "2048",
+            "roleId": "1554978144786710568",
+            "allow": "1051648",
+            "deny": "0",
             "allowNames": [
               "ViewChannel",
+              "SendMessages",
               "Connect"
             ],
-            "denyNames": [
-              "SendMessages"
-            ]
+            "denyNames": []
           },
           {
             "roleId": "1532480277149126956",
@@ -2067,15 +2050,16 @@
             "denyNames": []
           },
           {
-            "roleId": "1554978144786710568",
-            "allow": "1051648",
-            "deny": "0",
+            "roleId": "1537197601743568956",
+            "allow": "1049600",
+            "deny": "2048",
             "allowNames": [
               "ViewChannel",
-              "SendMessages",
               "Connect"
             ],
-            "denyNames": []
+            "denyNames": [
+              "SendMessages"
+            ]
           }
         ],
         "memberOverwriteCount": 0,
@@ -2089,7 +2073,7 @@
         "position": 4,
         "roleOverwrites": [
           {
-            "roleId": "1532480277149126948",
+            "roleId": "1532480277149126951",
             "allow": "1024",
             "deny": "2048",
             "allowNames": [
@@ -2100,7 +2084,7 @@
             ]
           },
           {
-            "roleId": "1532480277149126951",
+            "roleId": "1532480277149126948",
             "allow": "1024",
             "deny": "2048",
             "allowNames": [
@@ -2241,7 +2225,7 @@
         "name": "👕・𝑷𝑷-𝑺𝒕𝒂𝒇𝒇",
         "type": 0,
         "parentId": "1532480277161705585",
-        "position": 9,
+        "position": 8,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -2254,7 +2238,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126956",
+            "roleId": "1532480277149126955",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -2274,7 +2258,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126955",
+            "roleId": "1532480277149126956",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -2298,21 +2282,12 @@
         "everyoneRoleId": "1532480277149126948"
       },
       {
-        "id": "1578467934366339193",
-        "name": "⭐・𝒀𝒂𝒏𝒊𝒔",
+        "id": "1580746369755250688",
+        "name": "⭐・𝑻𝒉𝒐𝒎𝒂𝒔",
         "type": 0,
         "parentId": "1551978544928919553",
-        "position": 6,
+        "position": 8,
         "roleOverwrites": [
-          {
-            "roleId": "1532480277149126948",
-            "allow": "0",
-            "deny": "1024",
-            "allowNames": [],
-            "denyNames": [
-              "ViewChannel"
-            ]
-          },
           {
             "roleId": "1532480277149126957",
             "allow": "1024",
@@ -2330,6 +2305,53 @@
               "ViewChannel"
             ],
             "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1024",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel"
+            ]
+          }
+        ],
+        "memberOverwriteCount": 1,
+        "everyoneRoleId": "1532480277149126948"
+      },
+      {
+        "id": "1578467934366339193",
+        "name": "⭐・𝒀𝒂𝒏𝒊𝒔",
+        "type": 0,
+        "parentId": "1551978544928919553",
+        "position": 9,
+        "roleOverwrites": [
+          {
+            "roleId": "1532480277149126957",
+            "allow": "1024",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1554978144786710568",
+            "allow": "1024",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1024",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel"
+            ]
           }
         ],
         "memberOverwriteCount": 1,
@@ -2392,7 +2414,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1537197601743568956",
+            "roleId": "1532480277161705583",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -2412,7 +2434,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277161705583",
+            "roleId": "1537197601743568956",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -2489,16 +2511,15 @@
             "denyNames": []
           },
           {
-            "roleId": "1537197601743568956",
-            "allow": "1049600",
-            "deny": "2048",
+            "roleId": "1554978144786710568",
+            "allow": "1051648",
+            "deny": "0",
             "allowNames": [
               "ViewChannel",
+              "SendMessages",
               "Connect"
             ],
-            "denyNames": [
-              "SendMessages"
-            ]
+            "denyNames": []
           },
           {
             "roleId": "1532480277149126956",
@@ -2512,15 +2533,16 @@
             "denyNames": []
           },
           {
-            "roleId": "1554978144786710568",
-            "allow": "1051648",
-            "deny": "0",
+            "roleId": "1537197601743568956",
+            "allow": "1049600",
+            "deny": "2048",
             "allowNames": [
               "ViewChannel",
-              "SendMessages",
               "Connect"
             ],
-            "denyNames": []
+            "denyNames": [
+              "SendMessages"
+            ]
           }
         ],
         "memberOverwriteCount": 0,
@@ -2584,12 +2606,12 @@
             "denyNames": []
           },
           {
-            "roleId": "1537197601743568956",
-            "allow": "3072",
+            "roleId": "1532480277161705583",
+            "allow": "1049600",
             "deny": "0",
             "allowNames": [
               "ViewChannel",
-              "SendMessages"
+              "Connect"
             ],
             "denyNames": []
           },
@@ -2604,12 +2626,12 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277161705583",
-            "allow": "1049600",
+            "roleId": "1537197601743568956",
+            "allow": "3072",
             "deny": "0",
             "allowNames": [
               "ViewChannel",
-              "Connect"
+              "SendMessages"
             ],
             "denyNames": []
           }
@@ -2681,15 +2703,16 @@
             "denyNames": []
           },
           {
-            "roleId": "1554978144786710568",
-            "allow": "1051648",
-            "deny": "0",
+            "roleId": "1537197601743568956",
+            "allow": "1049600",
+            "deny": "2048",
             "allowNames": [
               "ViewChannel",
-              "SendMessages",
               "Connect"
             ],
-            "denyNames": []
+            "denyNames": [
+              "SendMessages"
+            ]
           },
           {
             "roleId": "1532480277149126956",
@@ -2703,16 +2726,15 @@
             "denyNames": []
           },
           {
-            "roleId": "1537197601743568956",
-            "allow": "1049600",
-            "deny": "2048",
+            "roleId": "1554978144786710568",
+            "allow": "1051648",
+            "deny": "0",
             "allowNames": [
               "ViewChannel",
+              "SendMessages",
               "Connect"
             ],
-            "denyNames": [
-              "SendMessages"
-            ]
+            "denyNames": []
           }
         ],
         "memberOverwriteCount": 0,
@@ -2771,11 +2793,49 @@
         "everyoneRoleId": "1532480277149126948"
       },
       {
+        "id": "1580746623309455480",
+        "name": "⭐・𝑷𝒔𝒚𝒌𝒐",
+        "type": 0,
+        "parentId": "1551978544928919553",
+        "position": 4,
+        "roleOverwrites": [
+          {
+            "roleId": "1532480277149126957",
+            "allow": "1024",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1554978144786710568",
+            "allow": "1024",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1024",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel"
+            ]
+          }
+        ],
+        "memberOverwriteCount": 1,
+        "everyoneRoleId": "1532480277149126948"
+      },
+      {
         "id": "1552263393908490271",
         "name": "📌・𝑷𝒓𝒐𝒄𝒆́𝒅𝒖𝒓𝒆-𝑹𝒐̂𝒍𝒆𝒔",
         "type": 0,
         "parentId": "1532480277161705585",
-        "position": 5,
+        "position": 4,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -2788,7 +2848,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126955",
+            "roleId": "1532480277149126956",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -2808,7 +2868,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126956",
+            "roleId": "1532480277149126955",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -2832,6 +2892,44 @@
         "everyoneRoleId": "1532480277149126948"
       },
       {
+        "id": "1580746487753736192",
+        "name": "⭐・𝑺𝒄𝒉𝒖𝒓𝒓𝒍𝒆",
+        "type": 0,
+        "parentId": "1551978544928919553",
+        "position": 6,
+        "roleOverwrites": [
+          {
+            "roleId": "1532480277149126957",
+            "allow": "1024",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1554978144786710568",
+            "allow": "1024",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1024",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel"
+            ]
+          }
+        ],
+        "memberOverwriteCount": 1,
+        "everyoneRoleId": "1532480277149126948"
+      },
+      {
         "id": "1569036291209826344",
         "name": "⭐・𝑪𝒉𝒓𝒊𝒔",
         "type": 0,
@@ -2848,15 +2946,6 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126948",
-            "allow": "0",
-            "deny": "1024",
-            "allowNames": [],
-            "denyNames": [
-              "ViewChannel"
-            ]
-          },
-          {
             "roleId": "1554978144786710568",
             "allow": "1024",
             "deny": "0",
@@ -2864,6 +2953,15 @@
               "ViewChannel"
             ],
             "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1024",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel"
+            ]
           }
         ],
         "memberOverwriteCount": 1,
@@ -2874,7 +2972,7 @@
         "name": "⭐・𝑺𝒐",
         "type": 0,
         "parentId": "1551978544928919553",
-        "position": 5,
+        "position": 7,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -2886,15 +2984,6 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126948",
-            "allow": "0",
-            "deny": "1024",
-            "allowNames": [],
-            "denyNames": [
-              "ViewChannel"
-            ]
-          },
-          {
             "roleId": "1554978144786710568",
             "allow": "3072",
             "deny": "0",
@@ -2903,6 +2992,15 @@
               "SendMessages"
             ],
             "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1024",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel"
+            ]
           }
         ],
         "memberOverwriteCount": 1,
@@ -2913,7 +3011,7 @@
         "name": "┏ 🔒・𝐒𝐓𝐀𝐅𝐅",
         "type": 4,
         "parentId": null,
-        "position": 5,
+        "position": 6,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -3143,7 +3241,7 @@
         "name": "📌・𝑷𝒍𝒂𝒏𝒏𝒊𝒏𝒈-𝑽𝑷𝑮-𝑩𝒓𝒐𝒖𝒊𝒍𝒍𝒐𝒏",
         "type": 0,
         "parentId": "1532480277161705585",
-        "position": 7,
+        "position": 6,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -3201,10 +3299,10 @@
       },
       {
         "id": "1577857446800789604",
-        "name": "🐓・𝑷𝑹𝑰𝑴𝑬",
+        "name": "🔴・𝑷𝒓𝒊𝒎𝒆",
         "type": 0,
-        "parentId": "1532480277161705585",
-        "position": 2,
+        "parentId": "1580777644713054279",
+        "position": 0,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -3227,7 +3325,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277161705583",
+            "roleId": "1554978144786710568",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -3535,7 +3633,7 @@
         "name": "🆘・𝑫𝒆𝒎𝒂𝒏𝒅𝒆𝒔-𝒅𝒆-𝒕𝒊𝒄𝒌𝒆𝒕𝒔",
         "type": 0,
         "parentId": "1532480277161705585",
-        "position": 11,
+        "position": 10,
         "roleOverwrites": [
           {
             "roleId": "1538858062302150756",
@@ -3617,7 +3715,7 @@
         "name": "🤖・𝑹𝒂𝒑𝒑𝒐𝒓𝒕𝒔-𝒂𝒖𝒕𝒐",
         "type": 0,
         "parentId": "1532480277161705585",
-        "position": 8,
+        "position": 7,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -3630,7 +3728,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126956",
+            "roleId": "1532480277149126955",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -3650,7 +3748,7 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277149126955",
+            "roleId": "1532480277149126956",
             "allow": "1049600",
             "deny": "0",
             "allowNames": [
@@ -3731,12 +3829,12 @@
             "denyNames": []
           },
           {
-            "roleId": "1537197601743568956",
-            "allow": "3072",
+            "roleId": "1532480277161705583",
+            "allow": "1049600",
             "deny": "0",
             "allowNames": [
               "ViewChannel",
-              "SendMessages"
+              "Connect"
             ],
             "denyNames": []
           },
@@ -3751,12 +3849,12 @@
             "denyNames": []
           },
           {
-            "roleId": "1532480277161705583",
-            "allow": "1049600",
+            "roleId": "1537197601743568956",
+            "allow": "3072",
             "deny": "0",
             "allowNames": [
               "ViewChannel",
-              "Connect"
+              "SendMessages"
             ],
             "denyNames": []
           }
@@ -4040,16 +4138,15 @@
             "denyNames": []
           },
           {
-            "roleId": "1537197601743568956",
-            "allow": "1049600",
-            "deny": "2048",
+            "roleId": "1554978144786710568",
+            "allow": "1051648",
+            "deny": "0",
             "allowNames": [
               "ViewChannel",
+              "SendMessages",
               "Connect"
             ],
-            "denyNames": [
-              "SendMessages"
-            ]
+            "denyNames": []
           },
           {
             "roleId": "1532480277149126956",
@@ -4063,15 +4160,16 @@
             "denyNames": []
           },
           {
-            "roleId": "1554978144786710568",
-            "allow": "1051648",
-            "deny": "0",
+            "roleId": "1537197601743568956",
+            "allow": "1049600",
+            "deny": "2048",
             "allowNames": [
               "ViewChannel",
-              "SendMessages",
               "Connect"
             ],
-            "denyNames": []
+            "denyNames": [
+              "SendMessages"
+            ]
           }
         ],
         "memberOverwriteCount": 0,
@@ -4082,7 +4180,7 @@
         "name": "┏ ⭐・𝐋𝐎𝐆𝐄𝐒",
         "type": 4,
         "parentId": null,
-        "position": 6,
+        "position": 7,
         "roleOverwrites": [
           {
             "roleId": "1532480277149126957",
@@ -4373,6 +4471,433 @@
         ],
         "memberOverwriteCount": 0,
         "everyoneRoleId": "1532480277149126948"
+      },
+      {
+        "id": "1580777644713054279",
+        "name": "┏ 🤖・𝐏𝐑𝐈𝐌𝐄𝐁𝐎𝐓",
+        "type": 4,
+        "parentId": null,
+        "position": 5,
+        "roleOverwrites": [
+          {
+            "roleId": "1532480277149126957",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126956",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1554978144786710568",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126955",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1049600",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel",
+              "Connect"
+            ]
+          }
+        ],
+        "memberOverwriteCount": 0,
+        "everyoneRoleId": "1532480277149126948"
+      },
+      {
+        "id": "1580778305055887432",
+        "name": "🟠・𝑺𝒆𝒔𝒔𝒊𝒐𝒏",
+        "type": 0,
+        "parentId": "1580777644713054279",
+        "position": 1,
+        "roleOverwrites": [
+          {
+            "roleId": "1532480277149126957",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126955",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1554978144786710568",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126956",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1049600",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel",
+              "Connect"
+            ]
+          }
+        ],
+        "memberOverwriteCount": 0,
+        "everyoneRoleId": "1532480277149126948"
+      },
+      {
+        "id": "1580778438296342669",
+        "name": "🟡・𝑬𝒔𝒑𝒂𝒄𝒆-𝑱𝒐𝒖𝒆𝒖𝒓",
+        "type": 0,
+        "parentId": "1580777644713054279",
+        "position": 2,
+        "roleOverwrites": [
+          {
+            "roleId": "1532480277149126957",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126956",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1554978144786710568",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126955",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1049600",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel",
+              "Connect"
+            ]
+          }
+        ],
+        "memberOverwriteCount": 0,
+        "everyoneRoleId": "1532480277149126948"
+      },
+      {
+        "id": "1580778606307573810",
+        "name": "🟢・𝑺𝒕𝒂𝒇𝒇",
+        "type": 0,
+        "parentId": "1580777644713054279",
+        "position": 3,
+        "roleOverwrites": [
+          {
+            "roleId": "1532480277149126957",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126956",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1554978144786710568",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126955",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1049600",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel",
+              "Connect"
+            ]
+          }
+        ],
+        "memberOverwriteCount": 0,
+        "everyoneRoleId": "1532480277149126948"
+      },
+      {
+        "id": "1580778733541789746",
+        "name": "🔵・𝑹𝒆𝒄𝒓𝒖𝒕𝒆𝒎𝒆𝒏𝒕",
+        "type": 0,
+        "parentId": "1580777644713054279",
+        "position": 4,
+        "roleOverwrites": [
+          {
+            "roleId": "1532480277149126957",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126956",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1554978144786710568",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126955",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1049600",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel",
+              "Connect"
+            ]
+          }
+        ],
+        "memberOverwriteCount": 0,
+        "everyoneRoleId": "1532480277149126948"
+      },
+      {
+        "id": "1580778866795089992",
+        "name": "🟣・𝑨𝒖𝒕𝒐𝒎𝒂𝒕𝒊𝒐𝒏",
+        "type": 0,
+        "parentId": "1580777644713054279",
+        "position": 5,
+        "roleOverwrites": [
+          {
+            "roleId": "1532480277149126957",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126955",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1554978144786710568",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126956",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1049600",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel",
+              "Connect"
+            ]
+          }
+        ],
+        "memberOverwriteCount": 0,
+        "everyoneRoleId": "1532480277149126948"
+      },
+      {
+        "id": "1580778982276735129",
+        "name": "⚪・𝑨𝒅𝒎𝒊𝒏",
+        "type": 0,
+        "parentId": "1580777644713054279",
+        "position": 6,
+        "roleOverwrites": [
+          {
+            "roleId": "1532480277149126957",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126955",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1554978144786710568",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126956",
+            "allow": "1049600",
+            "deny": "0",
+            "allowNames": [
+              "ViewChannel",
+              "Connect"
+            ],
+            "denyNames": []
+          },
+          {
+            "roleId": "1532480277149126948",
+            "allow": "0",
+            "deny": "1049600",
+            "allowNames": [],
+            "denyNames": [
+              "ViewChannel",
+              "Connect"
+            ]
+          }
+        ],
+        "memberOverwriteCount": 0,
+        "everyoneRoleId": "1532480277149126948"
       }
     ],
     "references": {
@@ -4489,10 +5014,6 @@
         },
         {
           "id": "1554971275951345825",
-          "status": "in_cache"
-        },
-        {
-          "id": "1532480277740392675",
           "status": "in_cache"
         }
       ]
